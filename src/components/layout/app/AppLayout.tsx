@@ -5,7 +5,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import {
   LogOut, LayoutDashboard, Settings, Wallet, Package, FileText, Landmark, Bell, Home,
-  UtensilsCrossed, ListChecks, CheckSquare,
+  UtensilsCrossed, ListChecks, CheckSquare, CalendarPlus,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePortalBodyClass } from '@/hooks/usePortalBodyClass';
@@ -126,6 +126,9 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                       )}
                       {user.role === 'warden' && (
                         <>
+                          <DropdownMenuItem className="donor-dropdown-item cursor-pointer" onClick={() => navigate('/warden/booking')}>
+                            <CalendarPlus className="mr-2 h-4 w-4" /> Booking Platform
+                          </DropdownMenuItem>
                           <DropdownMenuItem className="donor-dropdown-item cursor-pointer" onClick={() => navigate('/warden/food')}>
                             <UtensilsCrossed className="mr-2 h-4 w-4" /> Food Sponsorships
                           </DropdownMenuItem>

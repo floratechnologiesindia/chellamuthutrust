@@ -121,6 +121,7 @@ export function useCreateTask() {
       trust_id?: string;
       home_id?: string;
       related_need_id?: string;
+      related_donor_id?: string;
     }) => {
       const { data, error } = await supabase
         .from('tasks')
@@ -134,6 +135,7 @@ export function useCreateTask() {
           trust_id: task.trust_id || null,
           home_id: task.home_id || null,
           related_need_id: task.related_need_id || null,
+          related_donor_id: task.related_donor_id || null,
           status: 'OPEN',
         })
         .select()

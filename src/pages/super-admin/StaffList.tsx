@@ -42,14 +42,27 @@ import {
   Key,
   Home,
   Building2,
-  RefreshCw
+  RefreshCw,
+  Trash2,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { useUsers, useUpdateUserStatus, useResetPassword, UserWithRole } from '@/hooks/useUsers';
+import { useUsers, useUpdateUserStatus, useResetPassword, useDeleteStaff, UserWithRole } from '@/hooks/useUsers';
 import { SuperAdminNav } from '@/components/layout/SuperAdminNav';
 import { CredentialsModal } from '@/components/users/CredentialsModal';
 import { useAuth } from '@/contexts/AuthContext';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+
 
 type StaffRole = 'super_admin' | 'admin' | 'employee' | 'warden' | 'finance';
 
@@ -61,8 +74,13 @@ const StaffList = () => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [staffToDelete, setStaffToDelete] = useState<UserWithRole | null>(null);
-  
+  const [isDeleting, setIsDeleting] = useState(false);
+
   // Reset password state
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [staffToReset, setStaffToReset] = useState<UserWithRole | null>(null);
+  const [manualPassword, setManualPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
   const [showCredentialsModal, setShowCredentialsModal] = useState(false);
   const [resetCredentials, setResetCredentials] = useState({
     email: '',
@@ -73,6 +91,7 @@ const StaffList = () => {
   const { data: users = [], isLoading, error, refetch } = useUsers();
   const updateStatus = useUpdateUserStatus();
   const resetPassword = useResetPassword();
+  const deleteStaff = useDeleteStaff();
 
   // Filter out donors - Staff only includes super_admin, admin, employee, warden
   const staffUsers = users.filter(user => user.role !== 'donor');
@@ -152,13 +171,23 @@ const StaffList = () => {
     setDeleteDialogOpen(true);
   };
 
-  const confirmDelete = () => {
-    if (staffToDelete) {
-      // TODO: Implement actual deletion
-      toast.success(`${staffToDelete.name} has been removed`);
+  const confirmDelete = async () => {
+    if (!staffToDelete) {
+      setDeleteDialogOpen(false);
+      return;
     }
-    setDeleteDialogOpen(false);
-    setStaffToDelete(null);
+    setIsDeleting(true);
+    try {
+      await deleteStaff.mutateAsync(staffToDelete.id);
+      toast.success(`${staffToDelete.name} has been deleted`);
+      refetch();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete staff member');
+    } finally {
+      setIsDeleting(false);
+      setDeleteDialogOpen(false);
+      setStaffToDelete(null);
+    }
   };
 
   const toggleStatus = async (staff: UserWithRole) => {
@@ -171,18 +200,36 @@ const StaffList = () => {
     }
   };
 
-  const handleResetPassword = async (staff: UserWithRole) => {
+  const openResetPassword = (staff: UserWithRole) => {
+    setStaffToReset(staff);
+    setManualPassword('');
+    setShowResetPassword(false);
+    setResetDialogOpen(true);
+  };
+
+  const confirmResetPassword = async () => {
+    if (!staffToReset) return;
+    if (manualPassword.length < 8) {
+      toast.error('Password must be at least 8 characters');
+      return;
+    }
     try {
-      const result = await resetPassword.mutateAsync(staff.id);
-      setResetCredentials({
-        email: staff.email,
-        password: result.password,
-        name: staff.name,
+      await resetPassword.mutateAsync({
+        userId: staffToReset.id,
+        password: manualPassword,
       });
+      setResetCredentials({
+        email: staffToReset.email,
+        password: manualPassword,
+        name: staffToReset.name,
+      });
+      setResetDialogOpen(false);
+      setStaffToReset(null);
+      setManualPassword('');
       setShowCredentialsModal(true);
-      toast.success(`Password reset for ${staff.name}`);
+      toast.success(`Password updated for ${staffToReset.name}`);
     } catch (err: any) {
-      toast.error(err.message || 'Failed to reset password');
+      toast.error(err.message || 'Failed to update password');
     }
   };
 
@@ -433,9 +480,9 @@ const StaffList = () => {
                           <Button 
                             variant="ghost" 
                             size="icon"
-                            onClick={() => handleResetPassword(staff)}
+                            onClick={() => openResetPassword(staff)}
                             disabled={resetPassword.isPending}
-                            title="Reset Password"
+                            title="Set Password"
                           >
                             <Key className="h-4 w-4" />
                           </Button>
@@ -446,6 +493,16 @@ const StaffList = () => {
                             title="Edit"
                           >
                             <Edit className="h-4 w-4" />
+                          </Button>
+                          <Button 
+                            variant="ghost" 
+                            size="icon"
+                            onClick={() => handleDelete(staff)}
+                            disabled={deleteStaff.isPending}
+                            title="Delete"
+                            className="text-destructive hover:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4" />
                           </Button>
                         </div>
                       </TableCell>
@@ -468,22 +525,75 @@ const StaffList = () => {
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Remove Staff Member</AlertDialogTitle>
+              <AlertDialogTitle>Delete Staff Member</AlertDialogTitle>
               <AlertDialogDescription>
-                Are you sure you want to remove "{staffToDelete?.name}"? This action cannot be undone.
+                Are you sure you want to permanently delete "{staffToDelete?.name}"? Their account and project assignments will be removed. This cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
               <AlertDialogAction 
                 onClick={confirmDelete}
+                disabled={isDeleting}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                Remove
+                {isDeleting ? 'Deleting…' : 'Delete'}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        {/* Manual password dialog */}
+        <Dialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Set new password</DialogTitle>
+              <DialogDescription>
+                Enter a new password for {staffToReset?.name}. It will not be auto-generated.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2 py-2">
+              <Label htmlFor="staff-reset-password">New password</Label>
+              <div className="relative">
+                <Input
+                  id="staff-reset-password"
+                  type={showResetPassword ? 'text' : 'password'}
+                  value={manualPassword}
+                  onChange={(e) => setManualPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                  className="pr-10"
+                  autoComplete="new-password"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-0 top-0 h-full"
+                  onClick={() => setShowResetPassword((v) => !v)}
+                >
+                  {showResetPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </Button>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setResetDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={resetPassword.isPending || manualPassword.length < 8}
+                onClick={confirmResetPassword}
+              >
+                {resetPassword.isPending ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                ) : (
+                  <Key className="h-4 w-4 mr-2" />
+                )}
+                Save password
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* Credentials Modal */}
         <CredentialsModal

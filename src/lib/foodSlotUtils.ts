@@ -69,9 +69,9 @@ export function getStaffDisplayStatus(slot?: {
 export function staffDisplayLabel(display: StaffSlotDisplay): string {
   switch (display) {
     case 'OPEN': return 'Open';
-    case 'BOOKED_FULLY_PAID': return 'Paid Fully';
-    case 'BOOKED_PARTIALLY_PAID': return 'Partially Pending';
-    case 'BOOKED_FULLY_PENDING': return 'Fully Pending';
+    case 'BOOKED_FULLY_PAID': return 'Paid';
+    case 'BOOKED_PARTIALLY_PAID': return 'Partially Paid';
+    case 'BOOKED_FULLY_PENDING': return 'Yet to Pay';
   }
 }
 
@@ -154,4 +154,47 @@ export function mergeFoodSlotsByCell<T extends {
     if (picked) map.set(key, picked);
   }
   return Array.from(map.values());
+}
+
+/**
+ * Build calendar cell lookup: Outside Food slots are shown on the matching
+ * breakfast/lunch/dinner column (no separate Outside Food column).
+ */
+export function buildStaffCalendarSlotMap<T extends {
+  id?: string;
+  date: string;
+  home_id: string;
+  time_slot: FoodTimeSlot;
+  status: FoodSlotStatus | string;
+  payment_status?: string | null;
+  meal_type?: string | null;
+}>(slots: T[]): Map<string, T> {
+  // Lazy import avoid circular — use local mapping
+  const outsideToColumn = (mealType?: string | null): FoodTimeSlot | null => {
+    const m = String(mealType || '').trim().toLowerCase();
+    if (m === 'breakfast') return 'MORNING';
+    if (m === 'lunch') return 'AFTERNOON';
+    if (m === 'dinner') return 'EVENING';
+    if (m === 'refreshments') return 'REFRESHMENTS';
+    return null;
+  };
+
+  const map = new Map<string, T>();
+  for (const slot of mergeFoodSlotsByCell(slots)) {
+    let displaySlot = slot.time_slot;
+    if (String(slot.time_slot).toUpperCase() === 'OUTSIDE_FOOD') {
+      displaySlot = outsideToColumn(slot.meal_type) || 'AFTERNOON';
+    }
+    const key = `${slot.date}-${slot.home_id}-${displaySlot}`;
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, slot);
+      continue;
+    }
+    const a = { ...existing, time_slot: displaySlot };
+    const b = { ...slot, time_slot: displaySlot };
+    const picked = pickFoodSlotForTimeSlot([a, b], displaySlot);
+    map.set(key, picked && (picked as T).id === slot.id ? slot : existing);
+  }
+  return map;
 }

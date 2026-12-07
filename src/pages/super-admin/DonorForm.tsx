@@ -13,11 +13,17 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ArrowLeft, RefreshCw, Heart, User, MapPin, FileText } from 'lucide-react';
 import { useCreateDonor, useDonor, useUpdateDonor } from '@/hooks/useDonors';
 import { useActiveReligions } from '@/hooks/useReligions';
-import { useActiveDonorCategories } from '@/hooks/useDonorCategories';
 import { useAuth } from '@/contexts/AuthContext';
 import { CredentialsModal } from '@/components/users/CredentialsModal';
 import { toast } from 'sonner';
-import { DONOR_FREQUENCY_OPTIONS, type DonorFrequency } from '@/lib/donorFrequencyConstants';
+import {
+  DONOR_TYPE_OPTIONS,
+  DONOR_TITLE_OPTIONS,
+  frequencyForDonorType,
+  normalizeDonorTypeLabel,
+  type DonorTypeKey,
+  type DonorTitle,
+} from '@/lib/donorTypeConstants';
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh',
@@ -48,15 +54,15 @@ const DonorForm = () => {
   const updateDonor = useUpdateDonor();
   const { data: existingDonor, isLoading: isLoadingDonor } = useDonor(donorId);
   const { data: religions } = useActiveReligions();
-  const { data: donorCategories } = useActiveDonorCategories();
 
   const [formData, setFormData] = useState({
     name: '',
+    title: '' as DonorTitle | '',
     email: '',
     phone: '',
     password: '',
     organization: '',
-    donor_category: '' as 'monthly' | 'yearly' | 'public' | 'csr' | '',
+    donor_category: '' as DonorTypeKey | '',
     address: '',
     city: '',
     state: '',
@@ -68,9 +74,9 @@ const DonorForm = () => {
     working_sector: '' as 'private' | 'govt' | 'others' | '',
     designation: '',
     donor_type: '' as 'indian' | 'nri' | 'foreigner' | '',
-    donor_frequency: '' as DonorFrequency | '',
     religion: '',
-    referred_by: ''
+    referred_by: '',
+    employee_code: '',
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -86,11 +92,12 @@ const DonorForm = () => {
     if (isEditMode && existingDonor) {
       setFormData({
         name: existingDonor.name || '',
+        title: ((existingDonor as { title?: DonorTitle }).title as DonorTitle) || '',
         email: existingDonor.email || '',
         phone: existingDonor.phone || '',
         password: '', // Don't pre-fill password in edit mode
         organization: existingDonor.organization || '',
-        donor_category: (existingDonor.donor_category as 'monthly' | 'yearly' | 'public' | 'csr') || '',
+        donor_category: (normalizeDonorTypeLabel(existingDonor.donor_category) || '') as DonorTypeKey | '',
         address: existingDonor.address || '',
         city: existingDonor.city || '',
         state: existingDonor.state || '',
@@ -102,10 +109,12 @@ const DonorForm = () => {
         working_sector: (existingDonor.working_sector as 'private' | 'govt' | 'others') || '',
         designation: existingDonor.designation || '',
         donor_type: (existingDonor.donor_type as 'indian' | 'nri' | 'foreigner') || '',
-        donor_frequency: (existingDonor.donor_frequency as DonorFrequency) || '',
         religion: (existingDonor as any).religion || '',
-        referred_by: (existingDonor as any).referred_by || ''
+        referred_by: (existingDonor as any).referred_by || '',
+        employee_code: (existingDonor as { employee_code?: string }).employee_code || '',
       });
+      const ref = (existingDonor as any).referred_by || '';
+      setShowReferredOther(Boolean(ref) && !predefinedReferrals.includes(ref));
     }
   }, [isEditMode, existingDonor]);
 
@@ -155,7 +164,11 @@ const DonorForm = () => {
       }
     }
     
-    if (!formData.donor_category) newErrors.donor_category = 'Donor category is required';
+    if (!formData.donor_category) newErrors.donor_category = 'Donor type is required';
+    if (!formData.title) newErrors.title = 'Title is required';
+    if (formData.referred_by === 'Staff/Employee' && !formData.employee_code.trim()) {
+      newErrors.employee_code = 'Employee code is required when referred through Staff/Employee';
+    }
     if (!formData.address.trim()) newErrors.address = 'Address is required';
     if (!formData.city.trim()) newErrors.city = 'City is required';
     if (!formData.state) newErrors.state = 'State is required';
@@ -199,13 +212,15 @@ const DonorForm = () => {
     try {
       if (isEditMode && donorId) {
         // Update existing donor
+        const donorTypeKey = formData.donor_category as DonorTypeKey;
         await updateDonor.mutateAsync({
           id: donorId,
           data: {
             name: formData.name,
             phone: formData.phone,
             organization: formData.organization || undefined,
-            donor_category: formData.donor_category as 'monthly' | 'yearly' | 'public' | 'csr',
+            donor_category: donorTypeKey,
+            title: formData.title || undefined,
             address: formData.address,
             city: formData.city,
             state: formData.state,
@@ -217,21 +232,24 @@ const DonorForm = () => {
             working_sector: formData.working_sector || undefined,
             designation: formData.designation || undefined,
             donor_type: formData.donor_type || undefined,
-            donor_frequency: formData.donor_frequency || undefined,
+            donor_frequency: frequencyForDonorType(donorTypeKey),
             religion: formData.religion || undefined,
-            referred_by: formData.referred_by || undefined
-          }
+            referred_by: formData.referred_by || undefined,
+            employee_code: formData.referred_by === 'Staff/Employee' ? formData.employee_code || undefined : undefined,
+          } as any
         });
         navigate('/super-admin/donors');
       } else {
         // Create new donor
+        const donorTypeKey = formData.donor_category as DonorTypeKey;
         await createDonor.mutateAsync({
           name: formData.name,
           email: formData.email,
           password: formData.password,
           phone: formData.phone,
           organization: formData.organization || undefined,
-          donor_category: formData.donor_category as 'monthly' | 'yearly' | 'public' | 'csr',
+          donor_category: donorTypeKey,
+          title: formData.title || undefined,
           address: formData.address,
           city: formData.city,
           state: formData.state,
@@ -243,9 +261,11 @@ const DonorForm = () => {
           working_sector: formData.working_sector || undefined,
           designation: formData.designation || undefined,
           donor_type: formData.donor_type || undefined,
+          donor_frequency: frequencyForDonorType(donorTypeKey),
           religion: formData.religion || undefined,
-          referred_by: formData.referred_by || undefined
-        });
+          referred_by: formData.referred_by || undefined,
+          employee_code: formData.referred_by === 'Staff/Employee' ? formData.employee_code || undefined : undefined,
+        } as any);
 
         setCreatedCredentials({ email: formData.email, password: formData.password, name: formData.name });
         setShowCredentials(true);
@@ -306,6 +326,26 @@ const DonorForm = () => {
               <CardDescription>Personal details of the donor</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="title">Title *</Label>
+                <Select
+                  value={formData.title}
+                  onValueChange={(value) => handleChange('title', value)}
+                >
+                  <SelectTrigger className={errors.title ? 'border-destructive' : ''}>
+                    <SelectValue placeholder="Select title" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DONOR_TITLE_OPTIONS.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {t}.
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {errors.title && <p className="text-sm text-destructive">{errors.title}</p>}
+              </div>
+
               <div className="space-y-2">
                 <Label htmlFor="name">Full Name *</Label>
                 <Input
@@ -399,6 +439,20 @@ const DonorForm = () => {
                 )}
               </div>
 
+              {formData.referred_by === 'Staff/Employee' && (
+                <div className="space-y-2">
+                  <Label htmlFor="employee_code">Employee Code *</Label>
+                  <Input
+                    id="employee_code"
+                    value={formData.employee_code}
+                    onChange={(e) => handleChange('employee_code', e.target.value)}
+                    placeholder="Enter employee code"
+                    className={errors.employee_code ? 'border-destructive' : ''}
+                  />
+                  {errors.employee_code && <p className="text-sm text-destructive">{errors.employee_code}</p>}
+                </div>
+              )}
+
               <div className="space-y-2">
                 <Label htmlFor="designation">Designation (Optional)</Label>
                 <Input
@@ -444,22 +498,23 @@ const DonorForm = () => {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="donor_frequency">Donor Type</Label>
+                <Label htmlFor="donor_category">Donor Type *</Label>
                 <Select
-                  value={formData.donor_frequency}
-                  onValueChange={(value) => handleChange('donor_frequency', value)}
+                  value={formData.donor_category}
+                  onValueChange={(value) => handleChange('donor_category', value)}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className={errors.donor_category ? 'border-destructive' : ''}>
                     <SelectValue placeholder="Select donor type" />
                   </SelectTrigger>
                   <SelectContent>
-                    {DONOR_FREQUENCY_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
+                    {DONOR_TYPE_OPTIONS.map((option) => (
+                      <SelectItem key={option.key} value={option.key}>
                         {option.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+                {errors.donor_category && <p className="text-sm text-destructive">{errors.donor_category}</p>}
               </div>
 
               <div className="space-y-2">
@@ -502,38 +557,6 @@ const DonorForm = () => {
                   {errors.password && <p className="text-sm text-destructive">{errors.password}</p>}
                 </div>
               )}
-            </CardContent>
-          </Card>
-
-          {/* Donor Category */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Heart className="h-5 w-5" />
-                Donor Category
-              </CardTitle>
-              <CardDescription>Select the type of donor</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-2">
-                <Label htmlFor="donor_category">Category *</Label>
-                <Select 
-                  value={formData.donor_category} 
-                  onValueChange={(value) => handleChange('donor_category', value)}
-                >
-                  <SelectTrigger className={errors.donor_category ? 'border-destructive' : ''}>
-                    <SelectValue placeholder="Select donor category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {donorCategories?.map((category) => (
-                      <SelectItem key={category.id} value={category.key}>
-                        {category.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {errors.donor_category && <p className="text-sm text-destructive">{errors.donor_category}</p>}
-              </div>
             </CardContent>
           </Card>
 

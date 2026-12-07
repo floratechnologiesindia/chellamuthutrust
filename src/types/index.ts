@@ -31,7 +31,19 @@ export interface Trust {
   updated_at: string;
 }
 
-export type HomeType = 'children_home' | 'old_age_home' | 'mixed' | 'others' | 'special_children';
+export type HomeType =
+  | 'children_home'
+  | 'old_age_home'
+  | 'mixed'
+  | 'others'
+  | 'special_children'
+  | 'adolescents_id'
+  | 'homeless_mi'
+  | 'mi_adult'
+  | 'women_suicide_loss'
+  | 'vocational_mi'
+  | 'awareness_mh'
+  | string;
 
 export interface Home {
   id: string;

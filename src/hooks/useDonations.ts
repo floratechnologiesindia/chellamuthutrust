@@ -41,6 +41,12 @@ export interface DonationWithRelations extends Donation {
     quantity: number;
     unit: string;
     description?: string | null;
+    status?: string | null;
+    completion_photos?: string[] | null;
+    completion_videos?: string[] | null;
+    media_link?: string | null;
+    completion_notes?: string | null;
+    event_media_status?: 'PENDING' | 'APPROVED' | 'REJECTED' | null;
     categories?: {
       id: string;
       label: string;
@@ -75,7 +81,9 @@ export function useDonations(donorId?: string | null) {
           *,
           homes (id, name, city, image_url),
           needs (
-            id, category_id, quantity, unit,
+            id, category_id, quantity, unit, description, status,
+            completion_photos, completion_videos, completion_notes, media_link,
+            event_media_status,
             categories (id, label, icon)
           ),
           profiles (id, name, email)
@@ -134,7 +142,9 @@ export function useDonation(donationId: string | null) {
           *,
           homes (id, name, city, state, image_url),
           needs (
-            id, category_id, quantity, unit, description,
+            id, category_id, quantity, unit, description, status,
+            completion_photos, completion_videos, completion_notes, media_link,
+            event_media_status,
             categories (id, label, icon, description)
           ),
           profiles (id, name, email, phone)

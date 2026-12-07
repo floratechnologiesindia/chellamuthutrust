@@ -9,7 +9,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { SendReportDialog } from './SendReportDialog';
 import { GenerateInvoiceDialog } from './GenerateInvoiceDialog';
 import { CompletionReportDialog, type CompletionReportData } from './CompletionReportDialog';
+import { NeedEventMediaDialog } from '@/components/needs/NeedEventMediaDialog';
 import { useNeeds, useUpdateNeed, type NeedWithRelations } from '@/hooks/useNeeds';
+import { useSubmitNeedEventMedia } from '@/hooks/useNeedEventMedia';
 import { useFutureBookedFoodSlots, useCompletedFoodSlots, useCompleteFoodSlot, type FoodSlotWithDonor } from '@/hooks/useFoodSlots';
 import { usePendingKindDonations, useCompleteKindDonation, type KindDonationWithRelations } from '@/hooks/useKindDonations';
 import { useDonationsForHome, type DonationWithRelations } from '@/hooks/useDonations';
@@ -34,7 +36,8 @@ import {
   Mail,
   Truck,
   MapPin,
-  Receipt
+  Receipt,
+  Camera,
 } from 'lucide-react';
 import { format, isToday } from 'date-fns';
 import type { InvoiceData } from './InvoicePreview';
@@ -60,6 +63,8 @@ export function WardenHelpSection({ homeId, trustId }: WardenHelpSectionProps) {
   const [invoiceDialogOpen, setInvoiceDialogOpen] = useState(false);
   const [invoiceData, setInvoiceData] = useState<Omit<InvoiceData, 'receiptNumber'> | null>(null);
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
+  const [eventMediaNeed, setEventMediaNeed] = useState<NeedWithRelations | null>(null);
+  const [eventMediaOpen, setEventMediaOpen] = useState(false);
   
   // Completion report dialog state
   const [completionDialogOpen, setCompletionDialogOpen] = useState(false);
@@ -76,6 +81,7 @@ export function WardenHelpSection({ homeId, trustId }: WardenHelpSectionProps) {
   const updateNeed = useUpdateNeed();
   const completeFoodSlot = useCompleteFoodSlot();
   const completeKindDonation = useCompleteKindDonation();
+  const submitNeedEventMedia = useSubmitNeedEventMedia();
 
   
   // Categorize needs
@@ -802,7 +808,20 @@ export function WardenHelpSection({ homeId, trustId }: WardenHelpSectionProps) {
                                 </p>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 flex-shrink-0">
+                            <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setEventMediaNeed(need);
+                                  setEventMediaOpen(true);
+                                }}
+                              >
+                                <Camera className="h-4 w-4 mr-1" />
+                                {(need.completion_photos?.length || 0) > 0 || (need.completion_videos?.length || 0) > 0
+                                  ? 'Update Photos'
+                                  : 'Event Photos'}
+                              </Button>
                               {need.fulfillment_details ? (
                                 <>
                                   <Badge variant="secondary">Reported</Badge>
@@ -1028,6 +1047,25 @@ export function WardenHelpSection({ homeId, trustId }: WardenHelpSectionProps) {
           onComplete={handleCompletionSubmit}
           onGenerateInvoice={handleCompletionInvoice}
           trustId={trustId}
+        />
+      )}
+
+      {eventMediaNeed && (
+        <NeedEventMediaDialog
+          open={eventMediaOpen}
+          onOpenChange={(open) => {
+            setEventMediaOpen(open);
+            if (!open) setEventMediaNeed(null);
+          }}
+          need={eventMediaNeed}
+          onSubmit={async ({ notes, photoUrls, mediaLink }) => {
+            await submitNeedEventMedia.mutateAsync({
+              needId: eventMediaNeed.id,
+              photos: photoUrls,
+              mediaLink,
+              notes,
+            });
+          }}
         />
       )}
     </>

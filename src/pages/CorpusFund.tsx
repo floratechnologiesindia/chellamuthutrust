@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { format } from 'date-fns';
 import { Plus, Trash2, IndianRupee, Calendar, Users, TrendingUp } from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
@@ -15,7 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { toast } from 'sonner';
-import { useTrusts } from '@/hooks/useReportData';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { useCorpusFundContributions, useCreateCorpusFund, useDeleteCorpusFund, useCorpusFundStats } from '@/hooks/useCorpusFund';
 import { amountToWords, formatDate, formatCurrency } from '@/lib/formatters';
 
@@ -33,8 +33,8 @@ export default function CorpusFund() {
   const [selectedTrust, setSelectedTrust] = useState<string>('all');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   
+  const { trusts, defaultTrustId, isSingleTrust } = useSoleTrust();
   const trustId = selectedTrust === 'all' ? null : selectedTrust;
-  const { data: trusts } = useTrusts();
   const { data: contributions, isLoading } = useCorpusFundContributions(trustId);
   const { data: stats } = useCorpusFundStats(trustId);
   const createMutation = useCreateCorpusFund();
@@ -53,6 +53,12 @@ export default function CorpusFund() {
     reference_number: '',
     declaration_agreed: false,
   });
+
+  useEffect(() => {
+    if (defaultTrustId && !formData.trust_id) {
+      setFormData((prev) => ({ ...prev, trust_id: defaultTrustId }));
+    }
+  }, [defaultTrustId, formData.trust_id]);
 
   const amountInWords = useMemo(() => {
     const amount = parseFloat(formData.amount) || 0;
@@ -89,7 +95,7 @@ export default function CorpusFund() {
       toast.success('Corpus fund contribution added successfully');
       setIsDialogOpen(false);
       setFormData({
-        trust_id: '',
+        trust_id: defaultTrustId || '',
         donor_name: '',
         amount: '',
         contribution_date: format(new Date(), 'yyyy-MM-dd'),
@@ -124,17 +130,19 @@ export default function CorpusFund() {
             <p className="text-muted-foreground">Manage corpus fund contributions</p>
           </div>
           <div className="flex gap-3">
-            <Select value={selectedTrust} onValueChange={setSelectedTrust}>
-              <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="Filter by Trust" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Trusts</SelectItem>
-                {trusts?.map((trust) => (
-                  <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {!isSingleTrust && (
+              <Select value={selectedTrust} onValueChange={setSelectedTrust}>
+                <SelectTrigger className="w-[180px]">
+                  <SelectValue placeholder="Filter by Trust" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Trusts</SelectItem>
+                  {trusts.map((trust) => (
+                    <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>
                 <Button>
@@ -149,19 +157,21 @@ export default function CorpusFund() {
                 <form onSubmit={handleSubmit} className="space-y-6">
                   {/* Basic Information */}
                   <div className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="trust">Trust *</Label>
-                      <Select value={formData.trust_id} onValueChange={(v) => setFormData({ ...formData, trust_id: v })}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select Trust" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {trusts?.map((trust) => (
-                            <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    {!isSingleTrust && (
+                      <div className="space-y-2">
+                        <Label htmlFor="trust">Trust *</Label>
+                        <Select value={formData.trust_id} onValueChange={(v) => setFormData({ ...formData, trust_id: v })}>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select Trust" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {trusts.map((trust) => (
+                              <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                     <div className="space-y-2">
                       <Label htmlFor="donor_name">Donor Name *</Label>
                       <Input

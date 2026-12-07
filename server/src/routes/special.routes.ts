@@ -26,7 +26,7 @@ import {
   getDonorReceiptByReference,
 } from '../services/receipt.service.js';
 import { sendReceiptEmailById } from '../services/receiptEmail.service.js';
-import { Donation, DonationPayment } from '../models/Operations.js';
+import { Donation, DonationPayment, Need } from '../models/Operations.js';
 import { FoodSlot } from '../models/Finance.js';
 import { toApiDoc } from '../utils/serializers.js';
 import * as XLSX from 'xlsx';
@@ -56,6 +56,8 @@ router.post('/create-razorpay-order', authenticate, asyncHandler(async (req: Aut
     reason,
     sponsor_for,
     donate_on_behalf_of,
+    include_refreshment,
+    food_cart_id,
   } = req.body;
 
   const dbUser = await User.findById(req.userId).select('name email phone').lean();
@@ -73,7 +75,7 @@ router.post('/create-razorpay-order', authenticate, asyncHandler(async (req: Aut
     trust_id,
     date,
     time_slot,
-    purpose: home_id ? 'food_slot' : donation_id ? 'donation' : undefined,
+    purpose: (food_cart_id || home_id) ? 'food_slot' : donation_id ? 'donation' : undefined,
     occasion_type,
     occasion_note,
     recurring_frequency,
@@ -84,6 +86,8 @@ router.post('/create-razorpay-order', authenticate, asyncHandler(async (req: Aut
     reason,
     sponsor_for,
     donate_on_behalf_of,
+    include_refreshment,
+    food_cart_id,
   });
 
   res.json({
@@ -110,6 +114,172 @@ router.post('/send-whatsapp', asyncHandler(async (req, res: Response) => {
   const result = await sendWhatsApp(phone, message, templateName);
   res.json(result);
 }));
+
+/**
+ * Send food sponsorship payment link via AskEva template (preferred) or WATI free-text fallback.
+ * AskEva template: food_payment_link (or ASKEVA_FOOD_PAYMENT_LINK_TEMPLATE)
+ */
+router.post(
+  '/send-food-payment-link-whatsapp',
+  authenticate,
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const {
+      phone,
+      donorName,
+      homeName,
+      date,
+      amount,
+      paymentLink,
+      fallbackMessage,
+      useAskEvaTemplate,
+    } = req.body as {
+      phone?: string;
+      donorName?: string;
+      homeName?: string;
+      date?: string;
+      amount?: number;
+      paymentLink?: string;
+      fallbackMessage?: string;
+      useAskEvaTemplate?: boolean;
+    };
+    if (!phone) throw new AppError('phone is required', 400);
+
+    const { sendAskEvaFoodPaymentLink, sendWhatsApp: sendWa } = await import(
+      '../services/integrations.service.js'
+    );
+    const { env: appEnv } = await import('../config/env.js');
+
+    if (useAskEvaTemplate !== false && appEnv.askevaToken && paymentLink) {
+      try {
+        const result = await sendAskEvaFoodPaymentLink({
+          phone,
+          donorName: donorName || 'Donor',
+          homeName: homeName || 'Project',
+          date: date || '',
+          amount: Number(amount) || 0,
+          paymentLink,
+        });
+        return res.json({ ...result, via: 'askeva_template' });
+      } catch (err) {
+        console.error('AskEva food payment link template failed, falling back:', err);
+      }
+    }
+
+    if (!fallbackMessage) {
+      throw new AppError('WhatsApp send failed and no fallback message provided', 500);
+    }
+    const result = await sendWa(phone, fallbackMessage);
+    res.json({ ...result, via: 'fallback' });
+  }),
+);
+
+const PROMOTION_MAX_DONORS = 200;
+const PROMOTION_CONCURRENCY = 5;
+
+/**
+ * Bulk WhatsApp promotion via AskEva Marketing template donor_promotion.
+ * Body: content, imageUrl, donorIds[], optional ctaUrl (trust site page).
+ */
+router.post(
+  '/send-whatsapp-promotion',
+  authenticate,
+  authorize('super_admin', 'admin'),
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { content, imageUrl, donorIds, ctaUrl } = req.body as {
+      content?: string;
+      imageUrl?: string;
+      donorIds?: string[];
+      ctaUrl?: string;
+    };
+
+    if (!content?.trim()) throw new AppError('content is required', 400);
+    if (!imageUrl?.trim()) throw new AppError('imageUrl is required', 400);
+    if (!Array.isArray(donorIds) || donorIds.length === 0) {
+      throw new AppError('donorIds is required', 400);
+    }
+    if (donorIds.length > PROMOTION_MAX_DONORS) {
+      throw new AppError(`Select at most ${PROMOTION_MAX_DONORS} donors per send`, 400);
+    }
+
+    const { sendAskEvaPromotion, resolvePromotionCtaSuffix } = await import(
+      '../services/integrations.service.js'
+    );
+    const ctaSuffix = resolvePromotionCtaSuffix(ctaUrl);
+
+    const uniqueIds = [...new Set(donorIds.map(String))];
+    const donors = await User.find({
+      _id: { $in: uniqueIds },
+      role: 'donor',
+    })
+      .select('_id name phone')
+      .lean();
+
+    const byId = new Map(donors.map((d) => [d._id, d]));
+    const sent: Array<{ donorId: string; name: string }> = [];
+    const skipped: Array<{ donorId: string; name?: string; reason: string }> = [];
+    const failed: Array<{ donorId: string; name?: string; error: string }> = [];
+
+    type Job = { donorId: string; name: string; phone: string };
+    const jobs: Job[] = [];
+
+    for (const id of uniqueIds) {
+      const donor = byId.get(id);
+      if (!donor) {
+        skipped.push({ donorId: id, reason: 'Donor not found' });
+        continue;
+      }
+      const phone = (donor.phone || '').trim();
+      if (!phone) {
+        skipped.push({
+          donorId: id,
+          name: donor.name,
+          reason: 'No phone number',
+        });
+        continue;
+      }
+      jobs.push({ donorId: id, name: donor.name || 'Donor', phone });
+    }
+
+    const promoContent = content.trim();
+    const promoImage = imageUrl.trim();
+
+    for (let i = 0; i < jobs.length; i += PROMOTION_CONCURRENCY) {
+      const chunk = jobs.slice(i, i + PROMOTION_CONCURRENCY);
+      await Promise.all(
+        chunk.map(async (job) => {
+          try {
+            await sendAskEvaPromotion({
+              phone: job.phone,
+              donorName: job.name,
+              content: promoContent,
+              imageUrl: promoImage,
+              ctaSuffix,
+            });
+            sent.push({ donorId: job.donorId, name: job.name });
+          } catch (err) {
+            failed.push({
+              donorId: job.donorId,
+              name: job.name,
+              error: err instanceof Error ? err.message : 'Send failed',
+            });
+          }
+        }),
+      );
+      if (i + PROMOTION_CONCURRENCY < jobs.length) {
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    }
+
+    res.json({
+      success: true,
+      sent: sent.length,
+      skipped: skipped.length,
+      failed: failed.length,
+      details: { sent, skipped, failed },
+      ctaSuffix,
+    });
+  }),
+);
 
 router.get('/wati-templates', asyncHandler(async (_req, res: Response) => {
   const templates = await listWatiTemplates();
@@ -224,6 +394,25 @@ router.patch('/profiles/:id', authenticate, asyncHandler(async (req: AuthRequest
     delete updateBody.trust_id;
     delete updateBody.role;
   }
+  if (updateBody.email != null) {
+    const normalizedEmail = String(updateBody.email).toLowerCase().trim();
+    if (!normalizedEmail) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+    const emailDup = await User.findOne({ email: normalizedEmail, _id: { $ne: req.params.id } });
+    if (emailDup) return res.status(400).json({ error: 'This email is already registered' });
+    updateBody.email = normalizedEmail;
+  }
+  if (updateBody.pan_number) {
+    updateBody.pan_number = String(updateBody.pan_number).toUpperCase().trim();
+    const panDup = await User.findOne({ pan_number: updateBody.pan_number, _id: { $ne: req.params.id } });
+    if (panDup) return res.status(400).json({ error: 'A donor with this PAN number already exists' });
+  }
+  if (updateBody.aadhar_number) {
+    updateBody.aadhar_number = String(updateBody.aadhar_number).replace(/\D/g, '');
+    const aadharDup = await User.findOne({ aadhar_number: updateBody.aadhar_number, _id: { $ne: req.params.id } });
+    if (aadharDup) return res.status(400).json({ error: 'A donor with this Aadhaar number already exists' });
+  }
   const user = await User.findByIdAndUpdate(req.params.id, updateBody, { new: true }).select('-passwordHash');
   if (!user) return res.status(404).json({ error: 'Not found' });
   res.json(serializeUserForClient(user) || toApiDoc(user));
@@ -246,22 +435,136 @@ router.get('/user-roles/:userId', authenticate, asyncHandler(async (req, res: Re
 }));
 
 router.post('/bulk-upload-donors', authenticate, asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { normalizeDonorTypeLabel, frequencyForDonorType } = await import('../utils/donorType.js');
   const { donors, homeId, trustId } = req.body;
+
+  type BulkRowDetail = {
+    row: number;
+    name?: string;
+    phone?: string;
+    email?: string;
+    pan_number?: string;
+    aadhar_number?: string;
+    donor_category?: string;
+    address?: string;
+    referred_by?: string;
+    notes?: string;
+    reason?: string;
+    id?: string;
+  };
+
   let created = 0;
-  for (const donor of donors || []) {
-    const email = donor.email || `donor_${(donor.phone || Date.now().toString()).replace(/[^0-9]/g, '')}@chellamuthu.local`;
-    const existing = await User.findOne({ email });
-    if (existing) continue;
-    const passwordHash = await bcrypt.hash('changeme123', 12);
-    await User.create({
-      email, passwordHash, name: donor.name, phone: donor.phone, role: 'donor',
-      organization: donor.organization, donor_category: donor.donor_category,
-      address: donor.address, city: donor.city, state: donor.state, pincode: donor.pincode,
-      pan_number: donor.pan_number, trust_id: trustId, home_id: homeId,
-    });
-    created++;
+  let skipped = 0;
+  const errors: string[] = [];
+  const created_rows: BulkRowDetail[] = [];
+  const skipped_rows: BulkRowDetail[] = [];
+  const error_rows: BulkRowDetail[] = [];
+
+  const rowSnapshot = (donor: Record<string, unknown>, row: number, reason?: string): BulkRowDetail => ({
+    row,
+    name: donor.name != null ? String(donor.name) : undefined,
+    phone: donor.phone != null ? String(donor.phone) : undefined,
+    email: donor.email != null ? String(donor.email) : undefined,
+    pan_number: donor.pan_number != null ? String(donor.pan_number) : undefined,
+    aadhar_number: donor.aadhar_number != null ? String(donor.aadhar_number) : undefined,
+    donor_category: donor.donor_category != null ? String(donor.donor_category) : undefined,
+    address: donor.address != null ? String(donor.address) : undefined,
+    referred_by: donor.referred_by != null ? String(donor.referred_by) : undefined,
+    notes: donor.notes != null ? String(donor.notes) : undefined,
+    reason,
+  });
+
+  for (let i = 0; i < (donors || []).length; i++) {
+    const donor = donors[i] as Record<string, unknown>;
+    const row = Number(donor.row) > 0 ? Number(donor.row) : i + 1;
+    try {
+      const email =
+        (donor.email as string) ||
+        `donor_${(donor.phone || `${Date.now()}${i}`).toString().replace(/[^0-9]/g, '')}@chellamuthu.local`;
+      const existing = await User.findOne({
+        $or: [
+          { email },
+          ...(donor.phone ? [{ phone: String(donor.phone).replace(/\D/g, '').slice(-10) }] : []),
+        ],
+      });
+      if (existing) {
+        skipped++;
+        const reason = `Duplicate (${existing.email === email ? 'email' : 'phone'} already registered)`;
+        skipped_rows.push(rowSnapshot(donor, row, reason));
+        continue;
+      }
+      const donorCategory = normalizeDonorTypeLabel(donor.donor_category as string);
+      if (!donorCategory) {
+        const reason = `Invalid donor type "${donor.donor_category || ''}"`;
+        errors.push(`Row ${row}: ${reason}`);
+        error_rows.push(rowSnapshot(donor, row, reason));
+        continue;
+      }
+      const pan = donor.pan_number ? String(donor.pan_number).toUpperCase().trim() : undefined;
+      const aadhar = donor.aadhar_number ? String(donor.aadhar_number).replace(/\D/g, '') : undefined;
+      if (pan) {
+        const panDup = await User.findOne({ pan_number: pan });
+        if (panDup) {
+          const reason = `PAN ${pan} already registered`;
+          errors.push(`Row ${row}: ${reason}`);
+          error_rows.push(rowSnapshot(donor, row, reason));
+          continue;
+        }
+      }
+      if (aadhar) {
+        const aadharDup = await User.findOne({ aadhar_number: aadhar });
+        if (aadharDup) {
+          const reason = 'Aadhaar already registered';
+          errors.push(`Row ${row}: ${reason}`);
+          error_rows.push(rowSnapshot(donor, row, reason));
+          continue;
+        }
+      }
+      const passwordHash = await bcrypt.hash('changeme123', 12);
+      const titleRaw = String(donor.title || '').replace(/\./g, '').trim();
+      const title = ['Mr', 'Mrs', 'Ms', 'M.S', 'MS'].includes(titleRaw)
+        ? titleRaw === 'MS'
+          ? 'M.S'
+          : titleRaw
+        : undefined;
+      const createdUser = await User.create({
+        email,
+        passwordHash,
+        name: donor.name,
+        phone: donor.phone,
+        role: 'donor',
+        organization: donor.organization,
+        donor_category: donorCategory,
+        donor_frequency: frequencyForDonorType(donorCategory),
+        title,
+        address: donor.address,
+        city: donor.city,
+        state: donor.state,
+        pincode: donor.pincode,
+        pan_number: pan,
+        aadhar_number: aadhar,
+        referred_by: donor.referred_by,
+        notes: donor.notes,
+        trust_id: trustId,
+        home_id: homeId,
+      });
+      created++;
+      created_rows.push({ ...rowSnapshot(donor, row), id: createdUser.id, email });
+    } catch (err: any) {
+      const reason = err?.message || 'Failed to create donor';
+      errors.push(`Row ${row}: ${reason}`);
+      error_rows.push(rowSnapshot(donor, row, reason));
+    }
   }
-  res.json({ success: true, created });
+  res.json({
+    success: true,
+    created,
+    skipped,
+    errors,
+    created_rows,
+    skipped_rows,
+    error_rows,
+  });
 }));
 
 router.post('/bulk-upload-donors/file', authenticate, asyncHandler(async (req: AuthRequest, res: Response) => {
@@ -371,6 +674,82 @@ router.post('/manual/complete-donation', authenticate, asyncHandler(async (req: 
   res.json(result);
 }));
 
+router.post(
+  '/food-slot-carts',
+  authenticate,
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { FoodSlotCart } = await import('../models/FoodSlotCart.js');
+    const {
+      items,
+      occasion_type,
+      occasion_note,
+      recurring_frequency,
+      donation_for,
+      event_date,
+      reason,
+      sponsor_for,
+      donate_on_behalf_of,
+    } = req.body as {
+      items?: Array<{
+        home_id: string;
+        trust_id: string;
+        date: string;
+        time_slot: string;
+        amount: number;
+        food_slot_id?: string | null;
+        home_name?: string;
+      }>;
+      occasion_type?: string;
+      occasion_note?: string;
+      recurring_frequency?: string;
+      donation_for?: string;
+      event_date?: string;
+      reason?: string;
+      sponsor_for?: string;
+      donate_on_behalf_of?: string;
+    };
+
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new AppError('items are required', 400);
+    }
+    if (items.length > 60) {
+      throw new AppError('Too many slots in one booking (max 60)', 400);
+    }
+
+    const normalized = items.map((item) => ({
+      home_id: String(item.home_id),
+      trust_id: String(item.trust_id),
+      date: String(item.date),
+      time_slot: String(item.time_slot),
+      amount: Number(item.amount) || 0,
+      food_slot_id: item.food_slot_id || null,
+      home_name: item.home_name || '',
+    }));
+
+    if (normalized.some((i) => !i.home_id || !i.trust_id || !i.date || !i.time_slot || i.amount <= 0)) {
+      throw new AppError('Each item needs home_id, trust_id, date, time_slot, and amount', 400);
+    }
+
+    const total = normalized.reduce((sum, i) => sum + i.amount, 0);
+    const cart = await FoodSlotCart.create({
+      items: normalized,
+      total_amount: total,
+      donor_id: req.userId,
+      occasion_type,
+      occasion_note,
+      recurring_frequency,
+      donation_for,
+      event_date,
+      reason,
+      sponsor_for,
+      donate_on_behalf_of,
+      status: 'pending',
+    });
+
+    res.json({ id: cart._id, total_amount: cart.total_amount, item_count: cart.items.length });
+  }),
+);
+
 router.post('/manual/complete-food-slot', authenticate, asyncHandler(async (req: AuthRequest, res: Response) => {
   if (!env.manualPaymentsEnabled) return res.status(403).json({ error: 'Manual payments are disabled' });
   const {
@@ -391,7 +770,24 @@ router.post('/manual/complete-food-slot', authenticate, asyncHandler(async (req:
     sponsor_for,
     donate_on_behalf_of,
     include_refreshment: includeRefreshment,
+    food_cart_id: foodCartId,
   } = req.body;
+
+  if (foodCartId) {
+    const { completeFoodSlotCartPayment } = await import('../services/payment.service.js');
+    const cartResult = await completeFoodSlotCartPayment(req.userId!, foodCartId, {
+      occasion_type: occasionType,
+      occasion_note: occasionNote,
+      recurring_frequency: recurringFrequency,
+      donation_for: donationFor,
+      event_date: eventDate,
+      reason,
+      sponsor_for,
+      donate_on_behalf_of,
+    });
+    return res.json(cartResult);
+  }
+
   if (req.user?.role === 'warden') {
     await assertWardenCanAccessHome(req, homeId);
   }
@@ -849,20 +1245,130 @@ router.post(
     const slot = await FoodSlot.findById(req.params.id).select('home_id').lean();
     if (!slot) throw new AppError('Not found', 404);
     if (req.user?.role === 'warden') await assertWardenCanAccessHome(req, slot.home_id);
-    const { photos, videos, notes } = req.body as {
+    const { photos, videos, mediaLink, media_link, notes } = req.body as {
       photos?: string[];
       videos?: string[];
+      mediaLink?: string;
+      media_link?: string;
       notes?: string;
     };
     const { submitFoodEventMedia } = await import('../services/foodEventMedia.service.js');
     const result = await submitFoodEventMedia(req.params.id, {
       photos: photos || [],
+      mediaLink: mediaLink || media_link || '',
       videos: videos || [],
       notes,
       submittedByUserId: req.user!.id,
       submittedByName: req.user!.name,
     });
     res.json(result);
+  }),
+);
+
+router.post(
+  '/needs/:id/submit-event-media',
+  authenticate,
+  authorize('warden', 'admin', 'super_admin'),
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { Need } = await import('../models/Operations.js');
+    const need = await Need.findById(req.params.id).select('home_id').lean();
+    if (!need) throw new AppError('Not found', 404);
+    if (req.user?.role === 'warden') await assertWardenCanAccessHome(req, need.home_id);
+    const { photos, mediaLink, media_link, notes } = req.body as {
+      photos?: string[];
+      mediaLink?: string;
+      media_link?: string;
+      notes?: string;
+    };
+    const { submitNeedEventMedia } = await import('../services/needEventMedia.service.js');
+    const result = await submitNeedEventMedia(req.params.id, {
+      photos: photos || [],
+      mediaLink: mediaLink || media_link || '',
+      notes,
+      submittedByUserId: req.user!.id,
+      submittedByName: req.user!.name,
+    });
+    res.json(result);
+  }),
+);
+
+router.post(
+  '/needs/:id/approve-event-media',
+  authenticate,
+  authorize('admin', 'super_admin'),
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { Need } = await import('../models/Operations.js');
+    const need = await Need.findById(req.params.id).select('trust_id').lean();
+    if (!need) throw new AppError('Not found', 404);
+    if (req.user?.role === 'admin' && req.user.trust_id && need.trust_id !== req.user.trust_id) {
+      throw new AppError('Forbidden', 403);
+    }
+    const { approveNeedEventMedia } = await import('../services/needEventMedia.service.js');
+    const result = await approveNeedEventMedia(req.params.id, req.user!.id);
+    res.json(result);
+  }),
+);
+
+router.post(
+  '/needs/:id/reject-event-media',
+  authenticate,
+  authorize('admin', 'super_admin'),
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { Need } = await import('../models/Operations.js');
+    const need = await Need.findById(req.params.id).select('trust_id').lean();
+    if (!need) throw new AppError('Not found', 404);
+    if (req.user?.role === 'admin' && req.user.trust_id && need.trust_id !== req.user.trust_id) {
+      throw new AppError('Forbidden', 403);
+    }
+    const { notes } = req.body as { notes?: string };
+    const { rejectNeedEventMedia } = await import('../services/needEventMedia.service.js');
+    const result = await rejectNeedEventMedia(req.params.id, {
+      rejectedByUserId: req.user!.id,
+      notes,
+    });
+    res.json(result);
+  }),
+);
+
+router.post(
+  '/needs/:id/send-event-media',
+  authenticate,
+  authorize('admin', 'super_admin'),
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const { Need } = await import('../models/Operations.js');
+    const need = await Need.findById(req.params.id).select('trust_id').lean();
+    if (!need) throw new AppError('Not found', 404);
+    if (req.user?.role === 'admin' && req.user.trust_id && need.trust_id !== req.user.trust_id) {
+      throw new AppError('Forbidden', 403);
+    }
+    const { customMessage } = req.body as { customMessage?: string };
+    const { sendNeedEventMediaToDonors } = await import('../services/needEventMedia.service.js');
+    const result = await sendNeedEventMediaToDonors(req.params.id, { customMessage });
+    res.json(result);
+  }),
+);
+
+router.get(
+  '/needs/pending-event-media',
+  authenticate,
+  authorize('admin', 'super_admin'),
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const trustId = req.user?.role === 'admin' ? req.user.trust_id || undefined : undefined;
+    const { listPendingNeedEventMedia } = await import('../services/needEventMedia.service.js');
+    const items = await listPendingNeedEventMedia(trustId);
+    res.json({ items });
+  }),
+);
+
+router.get(
+  '/needs/approved-event-media-awaiting-send',
+  authenticate,
+  authorize('admin', 'super_admin'),
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const trustId = req.user?.role === 'admin' ? req.user.trust_id || undefined : undefined;
+    const { listApprovedNeedEventMediaAwaitingSend } = await import('../services/needEventMedia.service.js');
+    const items = await listApprovedNeedEventMediaAwaitingSend(trustId);
+    res.json({ items });
   }),
 );
 
@@ -1019,6 +1525,30 @@ router.post(
     const { runOccasionReminders } = await import('../services/occasionReminder.service.js');
     const result = await runOccasionReminders();
     res.json(result);
+  }),
+);
+
+/** Persist donor-visible requirement display order (lower sort_order = first). */
+router.post(
+  '/needs/reorder',
+  authenticate,
+  authorize('admin', 'super_admin'),
+  asyncHandler(async (req: AuthRequest, res: Response) => {
+    const orderedIds = Array.isArray(req.body?.ordered_ids)
+      ? (req.body.ordered_ids as unknown[]).map((id) => String(id)).filter(Boolean)
+      : [];
+    if (orderedIds.length === 0) {
+      throw new AppError('ordered_ids must be a non-empty array', 400);
+    }
+
+    const ops = orderedIds.map((id, index) => ({
+      updateOne: {
+        filter: { _id: id },
+        update: { $set: { sort_order: index } },
+      },
+    }));
+    await Need.bulkWrite(ops);
+    res.json({ ok: true, count: orderedIds.length });
   }),
 );
 

@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveProject } from '@/hooks/useActiveProject';
 import { useTrusts, useReportHomes } from '@/hooks/useReportData';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { useKindDonations, useCreateKindDonation, useDeleteKindDonation, useKindDonationStats } from '@/hooks/useKindDonations';
 import {
   DonorClassificationFields,
@@ -44,6 +45,7 @@ export default function KindDonations() {
   const [selectedHome, setSelectedHome] = useState<string>('all');
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   
+  const { defaultTrustId, isSingleTrust } = useSoleTrust();
   const trustId = selectedTrust === 'all' ? null : selectedTrust;
   const homeId = selectedHome === 'all' ? null : selectedHome;
   const { data: trusts } = useTrusts();
@@ -70,6 +72,12 @@ export default function KindDonations() {
   const wardenHomes = isWarden
     ? (homes || []).filter((h) => assignedProjectIds.includes(h.id))
     : homes;
+
+  useEffect(() => {
+    if (defaultTrustId && !formData.trust_id) {
+      setFormData((prev) => ({ ...prev, trust_id: defaultTrustId }));
+    }
+  }, [defaultTrustId, formData.trust_id]);
 
   useEffect(() => {
     if (isWarden && activeHomeId) {
@@ -124,7 +132,7 @@ export default function KindDonations() {
       setIsDialogOpen(false);
       setDonorInfo(emptyDonorClassification());
       setFormData({
-        trust_id: '',
+        trust_id: defaultTrustId || '',
         home_id: '',
         donor_name: '',
         item_type: '',
@@ -157,7 +165,7 @@ export default function KindDonations() {
             <p className="text-muted-foreground">Track in-kind donations received</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            {!isWarden && (
+            {!isWarden && !isSingleTrust && (
               <Select value={selectedTrust} onValueChange={(v) => { setSelectedTrust(v); setSelectedHome('all'); }}>
                 <SelectTrigger className="w-[160px]">
                   <SelectValue placeholder="Filter by Trust" />
@@ -193,20 +201,22 @@ export default function KindDonations() {
                   <DialogTitle>Record Kind Donation</DialogTitle>
                 </DialogHeader>
                 <form onSubmit={handleSubmit} className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label>Trust *</Label>
-                      <Select value={formData.trust_id} onValueChange={(v) => setFormData({ ...formData, trust_id: v, home_id: '' })}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {trusts?.map((trust) => (
-                            <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                  <div className={isSingleTrust ? 'space-y-2' : 'grid grid-cols-2 gap-4'}>
+                    {!isSingleTrust && (
+                      <div className="space-y-2">
+                        <Label>Trust *</Label>
+                        <Select value={formData.trust_id} onValueChange={(v) => setFormData({ ...formData, trust_id: v, home_id: '' })}>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {trusts?.map((trust) => (
+                              <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                     <div className="space-y-2">
                       <Label>Project *</Label>
                       <Select value={formData.home_id} onValueChange={(v) => setFormData({ ...formData, home_id: v })} disabled={!formData.trust_id}>

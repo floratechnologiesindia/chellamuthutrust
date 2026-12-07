@@ -45,12 +45,12 @@ export async function requestDonorOtp(phone: string, name?: string) {
     { upsert: true, new: true },
   );
 
-  if (env.watiAccessToken) {
+  if (env.askevaToken || env.watiAccessToken) {
     try {
       await sendWhatsApp(
         normalized,
         `Your Chellamuthu Connect login code is ${code}. Valid for 10 minutes.`,
-        'otp_login',
+        env.askevaOtpTemplate || 'otp_login',
       );
     } catch (err) {
       console.warn('WhatsApp OTP delivery failed:', err);
@@ -262,6 +262,9 @@ export async function registerUser(name: string, email: string, password: string
 export async function loginUser(email: string, password: string) {
   const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+passwordHash');
   if (!user) throw new AppError('Invalid email or password', 401);
+  if (user.status === 'inactive') {
+    throw new AppError('This account is inactive. Contact the administrator.', 403);
+  }
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) throw new AppError('Invalid email or password', 401);
   const token = signToken(user);
@@ -269,12 +272,26 @@ export async function loginUser(email: string, password: string) {
 }
 
 export async function createUserByAdmin(data: Record<string, unknown>, _adminId: string) {
+  const { normalizeDonorTypeLabel, frequencyForDonorType } = await import('../utils/donorType.js');
   const emailRaw = data.email != null ? String(data.email).toLowerCase().trim() : '';
   const email = emailRaw || undefined;
   if (email) {
     const existing = await User.findOne({ email });
     if (existing) throw new AppError('User with this email already exists');
   }
+  const pan = data.pan_number ? String(data.pan_number).toUpperCase().trim() : undefined;
+  const aadhar = data.aadhar_number ? String(data.aadhar_number).replace(/\D/g, '') : undefined;
+  if (pan) {
+    const panDup = await User.findOne({ pan_number: pan });
+    if (panDup) throw new AppError('A donor with this PAN number already exists');
+  }
+  if (aadhar) {
+    const aadharDup = await User.findOne({ aadhar_number: aadhar });
+    if (aadharDup) throw new AppError('A donor with this Aadhaar number already exists');
+  }
+  const donorCategory =
+    normalizeDonorTypeLabel(data.donor_category != null ? String(data.donor_category) : '') ||
+    (data.donor_category as string | undefined);
   const password = data.password ? String(data.password) : `Temp${Date.now().toString(36)}!`;
   const passwordHash = await bcrypt.hash(password, 12);
   const user = await User.create({
@@ -288,13 +305,19 @@ export async function createUserByAdmin(data: Record<string, unknown>, _adminId:
     trust_id: data.trust_id,
     home_id: data.home_id,
     organization: data.organization,
-    donor_category: data.donor_category,
+    donor_category: donorCategory,
+    donor_frequency:
+      data.donor_frequency ||
+      (donorCategory && ['regular_annual', 'regular_monthly', 'new_donor', 'csr_regular', 'csr_new', 'corpus'].includes(String(donorCategory))
+        ? frequencyForDonorType(donorCategory as any)
+        : undefined),
+    title: data.title,
     address: data.address,
     city: data.city,
     state: data.state,
     pincode: data.pincode,
-    pan_number: data.pan_number,
-    aadhar_number: data.aadhar_number,
+    pan_number: pan,
+    aadhar_number: aadhar,
     requires_80g: data.requires_80g,
     notes: data.notes,
     working_sector: data.working_sector,
@@ -302,6 +325,7 @@ export async function createUserByAdmin(data: Record<string, unknown>, _adminId:
     donor_type: data.donor_type,
     religion: data.religion,
     referred_by: data.referred_by,
+    employee_code: data.employee_code,
   });
   return { success: true, user_id: user.id, email: user.email, message: 'User created successfully' };
 }
@@ -309,12 +333,36 @@ export async function createUserByAdmin(data: Record<string, unknown>, _adminId:
 export async function resetUserPassword(userId: string, password?: string, email?: string) {
   const user = await User.findById(userId);
   if (!user) throw new AppError('User not found', 404);
-  if (password) user.passwordHash = await bcrypt.hash(password, 12);
-  if (email) user.email = email.toLowerCase().trim();
+  if (!password || String(password).length < 8) {
+    throw new AppError('Password must be at least 8 characters', 400);
+  }
+  user.passwordHash = await bcrypt.hash(password, 12);
+  if (email) {
+    const normalized = email.toLowerCase().trim();
+    const existing = await User.findOne({ email: normalized, _id: { $ne: userId } });
+    if (existing) throw new AppError('This email is already registered', 409);
+    user.email = normalized;
+  }
   await user.save();
-  if (password && user.role === 'donor') {
+  if (user.role === 'donor') {
     await notifyDonorAccountSecurity(user._id, 'Your account password was updated by an administrator.');
   }
+  return { success: true };
+}
+
+export async function deleteStaff(userId: string) {
+  const user = await User.findById(userId);
+  if (!user) throw new AppError('User not found', 404);
+  if (user.role === 'donor') {
+    throw new AppError('Use delete-donor for donor accounts', 400);
+  }
+  if (user.role === 'super_admin') {
+    const count = await User.countDocuments({ role: 'super_admin' });
+    if (count <= 1) throw new AppError('Cannot delete the last super admin', 400);
+  }
+  const { ProjectAssignment } = await import('../models/ProjectAssignment.js');
+  await ProjectAssignment.deleteMany({ user_id: userId });
+  await User.findByIdAndDelete(userId);
   return { success: true };
 }
 

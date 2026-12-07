@@ -54,6 +54,7 @@ export const AppRoutes = () => (
     <Route path="/warden/needs/new" element={<ProtectedRoute allowedRoles={['warden']}><P.NeedForm /></ProtectedRoute>} />
     <Route path="/warden/needs/:needId/edit" element={<ProtectedRoute allowedRoles={['warden']}><P.NeedForm /></ProtectedRoute>} />
     <Route path="/warden/needs/:needId" element={<ProtectedRoute allowedRoles={['warden']}><P.NeedDetail /></ProtectedRoute>} />
+    <Route path="/warden/booking" element={<ProtectedRoute allowedRoles={['warden']}><P.BookingPlatform /></ProtectedRoute>} />
 
     <Route path="/super-admin" element={<ProtectedRoute allowedRoles={['super_admin']}><P.SuperAdminDashboard /></ProtectedRoute>} />
     <Route path="/super-admin/projects" element={<ProtectedRoute allowedRoles={['super_admin']}><P.HomesList /></ProtectedRoute>} />
@@ -68,11 +69,13 @@ export const AppRoutes = () => (
     <Route path="/super-admin/donors/:donorId/edit" element={<ProtectedRoute allowedRoles={['super_admin']}><P.DonorForm /></ProtectedRoute>} />
     <Route path="/super-admin/task-dashboard" element={<ProtectedRoute allowedRoles={['super_admin']}><P.TaskDashboard /></ProtectedRoute>} />
     <Route path="/super-admin/settings" element={<ProtectedRoute allowedRoles={['super_admin', 'admin']}><P.Settings /></ProtectedRoute>} />
+    <Route path="/super-admin/whatsapp-promotion" element={<ProtectedRoute allowedRoles={['super_admin', 'admin']}><P.WhatsAppPromotion /></ProtectedRoute>} />
     <Route path="/super-admin/staff" element={<ProtectedRoute allowedRoles={['super_admin']}><P.StaffList /></ProtectedRoute>} />
     <Route path="/super-admin/staff/new" element={<ProtectedRoute allowedRoles={['super_admin']}><P.StaffForm /></ProtectedRoute>} />
     <Route path="/super-admin/staff/:staffId/edit" element={<ProtectedRoute allowedRoles={['super_admin']}><P.StaffForm /></ProtectedRoute>} />
     <Route path="/super-admin/booking" element={<ProtectedRoute allowedRoles={['super_admin', 'admin']}><P.BookingPlatform /></ProtectedRoute>} />
     <Route path="/food-calendar" element={<ProtectedRoute allowedRoles={['super_admin', 'admin', 'warden']}><P.FoodCalendar /></ProtectedRoute>} />
+    <Route path="/payments" element={<ProtectedRoute allowedRoles={['super_admin', 'admin']}><P.Payments /></ProtectedRoute>} />
     <Route path="/super-admin/trusts" element={<ProtectedRoute allowedRoles={['super_admin']}><P.TrustsList /></ProtectedRoute>} />
     <Route path="/super-admin/trusts/new" element={<ProtectedRoute allowedRoles={['super_admin']}><P.TrustForm /></ProtectedRoute>} />
 

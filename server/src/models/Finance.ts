@@ -46,12 +46,16 @@ export const CorpusFundContribution = mongoose.model<ICorpusFundContribution>('C
 export interface IFoodSlot {
   _id: string; home_id: string; trust_id: string; donor_id?: string; donor_name?: string; date: string;
   time_slot: string; meal_type?: string; amount?: number; status: string;
-  payment_status?: string; amount_paid?: number; payment_mode?: string;
+  payment_status?: string;
+  amount_paid?: number;
+  payment_mode?: string;
   notes?: string; note?: string; donation_id?: string;
+  payment_reference?: string;
   reason?: string; sponsor_for?: string; donate_on_behalf_of?: string;
   cheque_number?: string; bank_name?: string; cheque_image_url?: string; cheque_status?: string;
   occasion_type?: string; occasion_note?: string;
   completion_status?: string; completion_photos?: string[]; completion_videos?: string[];
+  media_link?: string;
   completion_notes?: string; report_sent_at?: string;
   event_media_status?: 'PENDING' | 'APPROVED' | 'REJECTED';
   event_media_submitted_at?: string;
@@ -59,6 +63,7 @@ export interface IFoodSlot {
   event_media_approved_by?: string;
   event_media_rejection_notes?: string;
   photos_shared_at?: string;
+  media_purged_at?: string;
   acknowledgement_sent_at?: string;
   payment_reminder_sent_at?: string;
   staff_admin_booking_notify_sent_at?: string;
@@ -73,16 +78,18 @@ const foodSlotSchema = new Schema<IFoodSlot>({
   donor_id: String, donor_name: String, date: { type: String, required: true, index: true }, time_slot: { type: String, required: true },
   meal_type: String, amount: Number, status: { type: String, default: 'NEED' },
   notes: String, note: String, donation_id: String,
+  payment_reference: String,
   reason: String, sponsor_for: String, donate_on_behalf_of: String,
   cheque_number: String, bank_name: String, cheque_image_url: String,
   cheque_status: { type: String, default: 'PENDING' },
   payment_status: String, amount_paid: Number, payment_mode: String,
   occasion_type: String, occasion_note: String,
   completion_status: String, completion_photos: [String], completion_videos: [String],
+  media_link: String,
   completion_notes: String, report_sent_at: String,
   event_media_status: String, event_media_submitted_at: String,
   event_media_approved_at: String, event_media_approved_by: String,
-  event_media_rejection_notes: String, photos_shared_at: String,
+  event_media_rejection_notes: String, photos_shared_at: String, media_purged_at: String,
   acknowledgement_sent_at: String, payment_reminder_sent_at: String,
   staff_admin_booking_notify_sent_at: String,
   receipt_thankyou_sent_at: String,
@@ -188,14 +195,16 @@ export const FoodRecurringPledge = mongoose.model<IFoodRecurringPledge>(
 
 export interface IBankTransaction {
   _id: string; trust_id: string; transaction_date: string; description: string; amount: number; transaction_type: string;
-  reference_number?: string; assigned_donor_id?: string; assigned_need_id?: string; assigned_category_id?: string;
+  reference_number?: string; branch_code?: string; narration?: string; payment_mode?: string;
+  assigned_donor_id?: string; assigned_need_id?: string; assigned_category_id?: string;
   reconciliation_status: string; notes?: string; created_at: Date; updated_at: Date;
 }
 
 const bankTxSchema = new Schema<IBankTransaction>({
   _id: uuidField, trust_id: { type: String, required: true, index: true }, transaction_date: { type: String, required: true },
   description: { type: String, required: true }, amount: { type: Number, required: true }, transaction_type: { type: String, required: true },
-  reference_number: String, assigned_donor_id: String, assigned_need_id: String, assigned_category_id: String,
+  reference_number: String, branch_code: String, narration: String, payment_mode: String,
+  assigned_donor_id: String, assigned_need_id: String, assigned_category_id: String,
   reconciliation_status: { type: String, default: 'pending' }, notes: String,
 }, timestamps);
 

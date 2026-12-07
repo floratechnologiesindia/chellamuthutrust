@@ -5,7 +5,7 @@ import { AppError } from '../middleware/errorHandler.js';
 import { sendDonorEmail } from './integrations.service.js';
 import { notifyDonor } from './donorNotification.service.js';
 import { DONOR_NOTIFICATION_TYPES } from './donorNotification.service.js';
-import { env } from '../config/env.js';
+import { donorPortalBaseUrl } from '../utils/portalUrls.js';
 
 const TIME_LABELS: Record<string, string> = {
   MORNING: 'Breakfast',
@@ -73,7 +73,7 @@ export async function shareFoodEventPhotos(slotId: string) {
 
   const meal = TIME_LABELS[String(slot.time_slot).toUpperCase()] || slot.time_slot;
   const homeName = home?.name || 'our home';
-  const portal = (env.clientUrl || '').split(',')[0]?.trim() || 'https://donor.msctrustcrm.com';
+  const portal = donorPortalBaseUrl();
   const subject = `Photographs from your ${meal} sponsorship at ${homeName}`;
   const photoList = photos
     .map((url, i) => `<li><a href="${url}">Photo ${i + 1}</a></li>`)

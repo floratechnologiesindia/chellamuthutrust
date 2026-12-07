@@ -23,7 +23,7 @@ const storage = multer.diskStorage({
   },
 });
 
-const upload = multer({ storage, limits: { fileSize: 20 * 1024 * 1024 } });
+const upload = multer({ storage, limits: { fileSize: 100 * 1024 * 1024 } });
 
 function finalizeUpload(bucket: BucketName, tempPath: string, targetPath: string): string {
   const dest = path.join(env.uploadDir, bucket, targetPath);

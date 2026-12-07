@@ -7,10 +7,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Badge } from '@/components/ui/badge';
 import { Search, UserPlus, Phone, Mail, Building2 } from 'lucide-react';
 import { useDonors, type DonorWithStats } from '@/hooks/useDonors';
+import { cn } from '@/lib/utils';
 
 interface DonorFinderProps {
   onSelectDonor: (donor: DonorWithStats) => void;
-  onCreateNew: () => void;
+  /** When omitted, the New Donor tab is hidden (e.g. social workers). */
+  onCreateNew?: () => void;
 }
 
 const categoryColors: Record<string, string> = {
@@ -31,7 +33,7 @@ export const DonorFinder = ({ onSelectDonor, onCreateNew }: DonorFinderProps) =>
     return donors.filter(donor => 
       donor.name.toLowerCase().includes(query) ||
       donor.phone?.toLowerCase().includes(query) ||
-      donor.email.toLowerCase().includes(query)
+      (donor.email || '').toLowerCase().includes(query)
     );
   }, [donors, searchQuery]);
 
@@ -45,9 +47,9 @@ export const DonorFinder = ({ onSelectDonor, onCreateNew }: DonorFinderProps) =>
       </CardHeader>
       <CardContent>
         <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="grid w-full grid-cols-2 mb-4">
+          <TabsList className={cn('grid w-full mb-4', onCreateNew ? 'grid-cols-2' : 'grid-cols-1')}>
             <TabsTrigger value="existing">Existing Donor</TabsTrigger>
-            <TabsTrigger value="new">New Donor</TabsTrigger>
+            {onCreateNew && <TabsTrigger value="new">New Donor</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="existing" className="space-y-4">
@@ -125,23 +127,25 @@ export const DonorFinder = ({ onSelectDonor, onCreateNew }: DonorFinderProps) =>
             )}
           </TabsContent>
 
-          <TabsContent value="new">
-            <div className="text-center py-12 space-y-4">
-              <div className="mx-auto w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center">
-                <UserPlus className="h-8 w-8 text-primary" />
+          {onCreateNew && (
+            <TabsContent value="new">
+              <div className="text-center py-12 space-y-4">
+                <div className="mx-auto w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center">
+                  <UserPlus className="h-8 w-8 text-primary" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-lg">Create New Donor</h3>
+                  <p className="text-muted-foreground text-sm">
+                    Register a new donor to book events for them
+                  </p>
+                </div>
+                <Button onClick={onCreateNew} className="gap-2">
+                  <UserPlus className="h-4 w-4" />
+                  Create New Donor
+                </Button>
               </div>
-              <div>
-                <h3 className="font-semibold text-lg">Create New Donor</h3>
-                <p className="text-muted-foreground text-sm">
-                  Register a new donor to book events for them
-                </p>
-              </div>
-              <Button onClick={onCreateNew} className="gap-2">
-                <UserPlus className="h-4 w-4" />
-                Create New Donor
-              </Button>
-            </div>
-          </TabsContent>
+            </TabsContent>
+          )}
         </Tabs>
       </CardContent>
     </Card>

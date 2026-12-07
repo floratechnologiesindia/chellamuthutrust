@@ -24,7 +24,10 @@ export function normalizeMediaUrl(url?: string | null): string | null {
 
   // Serve uploads from the current app origin (nginx proxies /uploads to API)
   if (typeof window !== 'undefined') {
-    fixed = fixed.replace(/^https?:\/\/api\.msctrustcrm\.com(\/api)?\/uploads\//, `${window.location.origin}/uploads/`);
+    fixed = fixed.replace(
+      /^https?:\/\/api\.(msctrustcrm\.com|msctrust\.org)(\/api)?\/uploads\//,
+      `${window.location.origin}/uploads/`,
+    );
   }
 
   if (fixed.startsWith('/uploads/')) {

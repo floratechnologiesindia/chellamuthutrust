@@ -17,11 +17,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
 import type { DonorWithStats } from '@/hooks/useDonors';
-import { mergeFoodSlotsByCell } from '@/lib/foodSlotUtils';
+import { buildStaffCalendarSlotMap, isSlotBooked } from '@/lib/foodSlotUtils';
 import {
-  FOOD_TIME_SLOTS,
   FOOD_TIME_SLOT_SHORT_LABELS,
   STAFF_FOOD_CALENDAR_SLOTS,
+  isOutsideFoodSlot,
 } from '@/lib/foodSlotConstants';
 
 const TIME_SLOT_LABELS = FOOD_TIME_SLOT_SHORT_LABELS;
@@ -36,6 +36,7 @@ interface FoodSlotCellData {
   slotId: string | null;
   status: FoodSlotStatus | null;
   note: string | null;
+  isOutsideFood: boolean;
 }
 
 interface SelectedSlotKey {
@@ -59,6 +60,8 @@ interface FoodDistributionTableViewProps {
    * that slot instead of the admin create/edit dialog. Used by the social worker portal.
    */
   singleClickBooking?: boolean;
+  /** Called after a successful multi/single slot booking. */
+  onBookingComplete?: () => void;
 }
 
 export function FoodDistributionTableView({
@@ -67,6 +70,7 @@ export function FoodDistributionTableView({
   lockTrustId,
   selectModeDefault = true,
   singleClickBooking = false,
+  onBookingComplete,
 }: FoodDistributionTableViewProps) {
   const { priceMap } = useFoodSlotPricingMap();
   const { user } = useAuth();
@@ -100,22 +104,7 @@ export function FoodDistributionTableView({
     },
   });
 
-  // Get user role info
-  const { data: userRoles = [] } = useQuery({
-    queryKey: ['user-roles', user?.id],
-    queryFn: async () => {
-      if (!user?.id) return [];
-      const { data, error } = await supabase
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', user.id);
-      if (error) throw error;
-      return data.map(r => r.role);
-    },
-    enabled: !!user?.id,
-  });
-
-  const isSuperAdmin = userRoles.includes('super_admin');
+  const isSuperAdmin = user?.role === 'super_admin';
 
   // Auto-select trust
   const effectiveTrustId = useMemo(() => {
@@ -149,44 +138,52 @@ export function FoodDistributionTableView({
     endDate
   );
 
-  // Generate all dates in the month
+  const todayStart = useMemo(() => startOfDay(new Date()), []);
+
+  // Generate dates in the month from today onward (hide past dates)
   const datesInMonth = useMemo(() => {
-    return eachDayOfInterval({
-      start: startOfMonth(currentDate),
-      end: endOfMonth(currentDate),
-    });
-  }, [currentDate]);
+    const monthStart = startOfMonth(currentDate);
+    const monthEnd = endOfMonth(currentDate);
+    const rangeStart = isBefore(monthStart, todayStart) ? todayStart : monthStart;
+    if (isBefore(monthEnd, todayStart)) return [];
+    return eachDayOfInterval({ start: rangeStart, end: monthEnd });
+  }, [currentDate, todayStart]);
 
-  // Filter dates based on selection
+  // Filter dates based on selection (still exclude past)
   const displayDates = useMemo(() => {
-    if (selectedDates.length > 0) {
-      return [...selectedDates].sort((a, b) => a.getTime() - b.getTime());
-    }
-    return datesInMonth;
-  }, [datesInMonth, selectedDates]);
+    const source =
+      selectedDates.length > 0
+        ? [...selectedDates].sort((a, b) => a.getTime() - b.getTime())
+        : datesInMonth;
+    return source.filter((d) => !isBefore(d, todayStart));
+  }, [datesInMonth, selectedDates, todayStart]);
 
-  // Create a lookup map for quick slot access (prefer PAID > BOOKED > NEED per cell)
-  const slotMap = useMemo(() => {
-    const map = new Map<string, (typeof foodSlots)[number]>();
-    for (const slot of mergeFoodSlotsByCell(foodSlots)) {
-      map.set(`${slot.date}-${slot.home_id}-${slot.time_slot}`, slot);
-    }
-    return map;
-  }, [foodSlots]);
+  // Outside Food bookings appear on the matching meal column
+  const slotMap = useMemo(() => buildStaffCalendarSlotMap(foodSlots), [foodSlots]);
 
   const getSlotData = (date: string, homeId: string, timeSlot: FoodTimeSlot): FoodSlotCellData => {
     const key = `${date}-${homeId}-${timeSlot}`;
     const slot = slotMap.get(key);
     return {
       slotId: slot?.id || null,
-      status: slot?.status || null,
+      status: (slot?.status as FoodSlotStatus) || null,
       note: slot?.note || null,
+      isOutsideFood: isOutsideFoodSlot(slot),
     };
   };
 
-  const getStatusColor = (status: FoodSlotStatus | null, isSelected: boolean) => {
+  const getStatusColor = (
+    status: FoodSlotStatus | null,
+    isSelected: boolean,
+    isOutsideFood = false,
+  ) => {
     if (isSelected) {
       return 'bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2';
+    }
+    if (isOutsideFood && status && status !== 'NEED') {
+      return status === 'PAID' || String(status).toUpperCase() === 'PAID'
+        ? 'bg-teal-700 hover:bg-teal-800 text-white ring-2 ring-teal-300'
+        : 'bg-teal-500/90 hover:bg-teal-600 text-white ring-2 ring-teal-300';
     }
     switch (status) {
       case 'BOOKED':
@@ -212,9 +209,13 @@ export function FoodDistributionTableView({
     const slotData = getSlotData(dateStr, homeId, timeSlot);
     const key = getSlotKey(dateStr, homeId, timeSlot);
     const existingSlot = slotData.slotId ? slotMap.get(key) : null;
+    const booked = isSlotBooked(slotData.status);
 
     if (selectMode) {
-      // In select mode, toggle selection
+      if (booked) {
+        toast.error('This slot is already booked and cannot be selected');
+        return;
+      }
       setSelectedSlots(prev => {
         const newMap = new Map(prev);
         if (newMap.has(key)) {
@@ -231,7 +232,10 @@ export function FoodDistributionTableView({
         return newMap;
       });
     } else if (singleClickBooking) {
-      // Social worker: a single click opens the booking flow for just this slot.
+      if (booked) {
+        toast.error('This slot is already booked and cannot be booked again');
+        return;
+      }
       setSingleBookingSlot({
         date: dateStr,
         homeId,
@@ -240,7 +244,7 @@ export function FoodDistributionTableView({
         existingSlotId: slotData.slotId,
       });
     } else {
-      // Admin: open the create/edit dialog for the slot.
+      // Admin: open the create/edit dialog for the slot (including viewing booked slots).
       setEditDialog({
         open: true,
         date: dateStr,
@@ -277,6 +281,7 @@ export function FoodDistributionTableView({
     setSelectedSlots(new Map());
     setShowMultiBookDialog(false);
     setSingleBookingSlot(null);
+    onBookingComplete?.();
   };
 
   const bookingSlots = singleBookingSlot
@@ -310,8 +315,8 @@ export function FoodDistributionTableView({
               {selectMode ? 'Exit Select Mode' : 'Select Mode'}
             </Button>
 
-            {/* Trust selector for super admins (hidden when trust is locked) */}
-            {!lockTrustId && isSuperAdmin && trusts.length > 0 && (
+            {/* Trust selector for super admins (hidden when trust is locked or only one org) */}
+            {!lockTrustId && isSuperAdmin && trusts.length > 1 && (
               <Select value={effectiveTrustId} onValueChange={setSelectedTrustId}>
                 <SelectTrigger className="w-[200px]">
                   <SelectValue placeholder="Select Trust" />
@@ -341,9 +346,15 @@ export function FoodDistributionTableView({
                   <Calendar
                     mode="multiple"
                     selected={selectedDates}
-                    onSelect={(dates) => setSelectedDates(dates || [])}
+                    onSelect={(dates) =>
+                      setSelectedDates(
+                        (dates || []).filter((d) => !isBefore(d, todayStart)),
+                      )
+                    }
                     month={currentDate}
                     onMonthChange={setCurrentDate}
+                    disabled={(date) => isBefore(date, todayStart)}
+                    fromDate={todayStart}
                     className="pointer-events-auto"
                   />
                 </PopoverContent>
@@ -388,7 +399,11 @@ export function FoodDistributionTableView({
             </div>
             <div className="flex items-center gap-2">
               <div className="w-4 h-4 rounded bg-destructive/80" />
-              <span className="text-muted-foreground">Paid (Confirmed)</span>
+              <span className="text-muted-foreground">Paid (unit prep)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="w-4 h-4 rounded bg-teal-600 ring-2 ring-teal-300" />
+              <span className="text-muted-foreground">Outside Food</span>
             </div>
             {selectMode && (
               <div className="flex items-center gap-2">
@@ -415,6 +430,10 @@ export function FoodDistributionTableView({
             <div className="text-center py-8 text-muted-foreground">
               No projects found for the selected trust.
             </div>
+          ) : displayDates.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">
+              No current or future dates in this month. Use the arrows to go to the current or next month.
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full border-collapse">
@@ -430,22 +449,35 @@ export function FoodDistributionTableView({
                   </tr>
                 </thead>
                 <tbody>
-                  {displayDates.map((date) => {
+                  {displayDates.map((date, dateIndex) => {
                     const dateStr = format(date, 'yyyy-MM-dd');
                     const displayDate = format(date, 'dd.MM.yyyy');
-                    
+                    const displayWeekday = format(date, 'EEEE');
+                    const isAltGroup = dateIndex % 2 === 1;
+                    // Thick divider above each new date group so days are clearly separated
+                    const groupStartCell = (homeIndex: number) =>
+                      homeIndex === 0 && dateIndex > 0 ? 'border-t-4 border-t-primary/50' : '';
+
                     return homes.map((home, homeIndex) => (
-                      <tr key={`${dateStr}-${home.id}`} className="hover:bg-muted/30">
+                      <tr
+                        key={`${dateStr}-${home.id}`}
+                        className={cn('hover:bg-muted/40', isAltGroup ? 'bg-muted/30' : 'bg-background')}
+                      >
                         {/* Show date only for the first home of each day */}
                         {homeIndex === 0 ? (
-                          <td 
-                            className="border border-border px-3 py-2 font-medium bg-muted/20"
+                          <td
+                            className={cn(
+                              'border border-border px-3 py-2 align-middle',
+                              isAltGroup ? 'bg-muted/60' : 'bg-muted/20',
+                              groupStartCell(homeIndex),
+                            )}
                             rowSpan={homes.length}
                           >
-                            {displayDate}
+                            <div className="font-semibold">{displayDate}</div>
+                            <div className="text-xs text-muted-foreground">{displayWeekday}</div>
                           </td>
                         ) : null}
-                        <td className="border border-border px-3 py-2 text-sm">
+                        <td className={cn('border border-border px-3 py-2 text-sm', groupStartCell(homeIndex))}>
                           {home.name}
                         </td>
                         {TIME_SLOTS.map(timeSlot => {
@@ -457,25 +489,42 @@ export function FoodDistributionTableView({
                               singleBookingSlot?.homeId === home.id &&
                               singleBookingSlot?.timeSlot === timeSlot);
                           const isPast = isBefore(date, startOfDay(new Date()));
+                          const bookedLocked =
+                            isSlotBooked(slotData.status) && (selectMode || singleClickBooking);
                           
                           return (
                             <td 
                               key={key}
-                              className="border border-border p-1"
+                              className={cn('border border-border p-1', groupStartCell(homeIndex))}
                             >
                               <button
                                 onClick={() => handleCellClick(date, home.id, home.name, timeSlot)}
                                 disabled={isPast}
                                 className={cn(
                                   'w-full h-8 rounded text-xs font-medium transition-all',
-                                  getStatusColor(slotData.status, isSelected),
-                                  isPast && 'opacity-40 cursor-not-allowed pointer-events-none'
+                                  getStatusColor(slotData.status, isSelected, slotData.isOutsideFood),
+                                  isPast && 'opacity-40 cursor-not-allowed pointer-events-none',
+                                  bookedLocked && 'cursor-not-allowed opacity-90'
                                 )}
-                                title={slotData.note || undefined}
+                                title={
+                                  bookedLocked
+                                    ? 'Already booked — not available for booking'
+                                    : slotData.isOutsideFood
+                                      ? slotData.note
+                                        ? `Outside Food — ${slotData.note}`
+                                        : 'Outside Food booking'
+                                      : slotData.note || undefined
+                                }
                               >
-                                {selectMode && isSelected ? '✓' : 
-                                  slotData.status === 'PAID' ? 'P' : 
-                                  slotData.status === 'BOOKED' ? 'B' : 'A'}
+                                {selectMode && isSelected
+                                  ? '✓'
+                                  : slotData.isOutsideFood && isSlotBooked(slotData.status)
+                                    ? 'O'
+                                    : slotData.status === 'PAID'
+                                      ? 'P'
+                                      : slotData.status === 'BOOKED'
+                                        ? 'B'
+                                        : 'A'}
                               </button>
                             </td>
                           );

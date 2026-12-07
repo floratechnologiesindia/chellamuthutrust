@@ -14,7 +14,7 @@ export const FOOD_OCCASION_LABELS: Record<FoodDonationOccasion, string> = {
   birthday: 'Birthday',
   ancestor_remembrance: 'Memorial Day',
   festival: 'Festival / Celebration',
-  special_day: 'Special Occasion',
+  wedding_anniversary: 'Wedding Anniversary',
   other: 'Others',
 };
 
@@ -22,7 +22,7 @@ const DONOR_TO_STAFF_OCCASION: Record<FoodDonationOccasion, string> = {
   birthday: 'Birthday',
   ancestor_remembrance: 'Memorial Day',
   festival: 'Festival / Celebration',
-  special_day: 'Special Occasion',
+  wedding_anniversary: 'Wedding Anniversary',
   other: 'Others',
 };
 
@@ -84,7 +84,7 @@ export function buildFoodDonationSummary(params: {
 
   if (forPerson) {
     sentence += ` on the occasion of ${forPerson}'s ${occasionLabel}`;
-  } else if (params.details.occasion_type === 'special_day' && remarks) {
+  } else if (params.details.occasion_type === 'wedding_anniversary' && remarks) {
     sentence += ` on the occasion of your ${remarks}`;
   } else {
     sentence += ` on the occasion of your ${occasionLabel}`;
@@ -94,7 +94,7 @@ export function buildFoodDonationSummary(params: {
     sentence += ` (${eventDate})`;
   }
 
-  if (params.details.occasion_type !== 'special_day' && remarks) {
+  if (params.details.occasion_type !== 'other' && remarks) {
     sentence += ` — ${remarks}`;
   }
 

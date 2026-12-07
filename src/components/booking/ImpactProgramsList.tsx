@@ -26,9 +26,17 @@ interface ImpactProgramsListProps {
   categoryId: string;
   categoryLabel?: string;
   onBookingComplete?: () => void;
+  /** Limit to these project IDs (e.g. social worker assignments). */
+  homeIds?: string[];
 }
 
-export const ImpactProgramsList = ({ donor, categoryId, categoryLabel, onBookingComplete }: ImpactProgramsListProps) => {
+export const ImpactProgramsList = ({
+  donor,
+  categoryId,
+  categoryLabel,
+  onBookingComplete,
+  homeIds,
+}: ImpactProgramsListProps) => {
   const queryClient = useQueryClient();
   
   // Filters
@@ -51,8 +59,19 @@ export const ImpactProgramsList = ({ donor, categoryId, categoryLabel, onBooking
 
   // Filter to only open and partial needs
   const openNeeds = useMemo(() => {
-    return allNeeds.filter(need => need.status === 'OPEN' || need.status === 'PARTIAL');
-  }, [allNeeds]);
+    const allowed = homeIds?.length ? new Set(homeIds) : null;
+    return allNeeds.filter((need) => {
+      if (need.status !== 'OPEN' && need.status !== 'PARTIAL') return false;
+      if (allowed && (!need.home_id || !allowed.has(need.home_id))) return false;
+      return true;
+    });
+  }, [allNeeds, homeIds]);
+
+  const scopedHomes = useMemo(() => {
+    if (!homeIds?.length) return homes;
+    const allowed = new Set(homeIds);
+    return homes.filter((home) => allowed.has(home.id));
+  }, [homes, homeIds]);
 
   // Get unique subcategories from needs
   const subcategories = useMemo(() => {
@@ -218,7 +237,7 @@ export const ImpactProgramsList = ({ donor, categoryId, categoryLabel, onBooking
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Projects</SelectItem>
-              {homes.map((home) => (
+              {scopedHomes.map((home) => (
                 <SelectItem key={home.id} value={home.id}>{home.name}</SelectItem>
               ))}
             </SelectContent>

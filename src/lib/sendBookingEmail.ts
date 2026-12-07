@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { DONOR_PORTAL_URL } from '@/lib/portal';
 
 interface SendBookingEmailParams {
   donorEmail: string;
@@ -19,7 +20,8 @@ export async function sendBookingPaymentEmail({
   eventDescription,
   date,
 }: SendBookingEmailParams) {
-  const paymentLink = `${window.location.origin}/pay?donationId=${donationId}`;
+  const base = (DONOR_PORTAL_URL || 'https://donor.msctrust.org').replace(/\/+$/, '');
+  const paymentLink = `${base}/pay?donationId=${donationId}`;
 
   const messageBody = `Your booking has been confirmed with the following details:
 

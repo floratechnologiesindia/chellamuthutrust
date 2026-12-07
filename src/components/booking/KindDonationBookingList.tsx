@@ -21,6 +21,8 @@ import { format } from 'date-fns';
 interface KindDonationBookingListProps {
   donor: DonorWithStats;
   onBookingComplete?: () => void;
+  /** Limit to these project IDs (e.g. social worker assignments). */
+  homeIds?: string[];
 }
 
 type DeliveryMode = 'SELF_DELIVERY' | 'COURIER' | 'TRUST_PICKUP';
@@ -31,7 +33,11 @@ const DELIVERY_OPTIONS = [
   { value: 'TRUST_PICKUP', label: 'Trust Pickup', icon: Building, description: 'Trust will arrange pickup' },
 ] as const;
 
-export const KindDonationBookingList = ({ donor, onBookingComplete }: KindDonationBookingListProps) => {
+export const KindDonationBookingList = ({
+  donor,
+  onBookingComplete,
+  homeIds,
+}: KindDonationBookingListProps) => {
   const queryClient = useQueryClient();
   const createKindDonation = useCreateKindDonation();
   
@@ -53,11 +59,20 @@ export const KindDonationBookingList = ({ donor, onBookingComplete }: KindDonati
 
   // Filter to only open/partial needs that accept product donations
   const productNeeds = useMemo(() => {
-    return allNeeds.filter(need => 
-      (need.status === 'OPEN' || need.status === 'PARTIAL') &&
-      (need.donation_mode === 'PRODUCT_ONLY' || need.donation_mode === 'BOTH')
-    );
-  }, [allNeeds]);
+    const allowed = homeIds?.length ? new Set(homeIds) : null;
+    return allNeeds.filter((need) => {
+      if (need.status !== 'OPEN' && need.status !== 'PARTIAL') return false;
+      if (need.donation_mode !== 'PRODUCT_ONLY' && need.donation_mode !== 'BOTH') return false;
+      if (allowed && (!need.home_id || !allowed.has(need.home_id))) return false;
+      return true;
+    });
+  }, [allNeeds, homeIds]);
+
+  const scopedHomes = useMemo(() => {
+    if (!homeIds?.length) return homes;
+    const allowed = new Set(homeIds);
+    return homes.filter((home) => allowed.has(home.id));
+  }, [homes, homeIds]);
 
   // Apply filters
   const filteredNeeds = useMemo(() => {
@@ -167,7 +182,7 @@ export const KindDonationBookingList = ({ donor, onBookingComplete }: KindDonati
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Projects</SelectItem>
-              {homes.map((home) => (
+              {scopedHomes.map((home) => (
                 <SelectItem key={home.id} value={home.id}>{home.name}</SelectItem>
               ))}
             </SelectContent>

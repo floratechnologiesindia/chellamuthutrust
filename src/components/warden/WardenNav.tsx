@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils';
 
 const WARDEN_NAV = [
   { to: '/warden', label: 'Dashboard', end: true },
+  { to: '/warden/booking', label: 'Booking' },
   { to: '/warden/food', label: 'Food' },
   { to: '/warden/needs', label: 'Needs' },
   { to: '/warden/updates', label: 'Project' },

@@ -1,23 +1,19 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { usePortalBodyClass } from '@/hooks/usePortalBodyClass';
-import { Loader2, ChevronDown, ChevronUp, Shield } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Eye, EyeOff, Loader2, Shield } from 'lucide-react';
 import { DONOR_PORTAL_URL } from '@/lib/portal';
 import { WEBSITE_LOGO } from '@/config/website';
-import { isDevLoginVisible } from '@/lib/manualPayments';
-import { DEMO_PASSWORD, getDemoAccountLabel, STAFF_DEMO_ACCOUNTS } from '@/lib/devDemoAccounts';
 
 const AppLogin = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isDemoOpen, setIsDemoOpen] = useState(isDevLoginVisible());
   const { login } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -66,12 +62,6 @@ const AppLogin = () => {
     }
   };
 
-  const handleDemoLogin = (demoEmail: string) => {
-    setEmail(demoEmail);
-    setPassword(DEMO_PASSWORD);
-    setTimeout(() => document.querySelector('form')?.requestSubmit(), 100);
-  };
-
   return (
     <div className="portal-app app-login-shell">
       <div className="flex-1 flex items-center justify-center p-4">
@@ -92,7 +82,26 @@ const AppLogin = () => {
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
-              <Input id="password" type="password" className="donor-input h-11" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="donor-input h-11 pr-11"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
             <button
@@ -104,33 +113,9 @@ const AppLogin = () => {
             </button>
 
             <p className="text-xs text-center" style={{ color: '#888' }}>
-              Donors: <a href={DONOR_PORTAL_URL} className="text-[#ff6633] hover:underline">donor portal</a>
+              Staff CRM: crm.msctrust.org · Donors:{' '}
+              <a href={DONOR_PORTAL_URL} className="text-[#ff6633] hover:underline">donor portal</a>
             </p>
-
-            {isDevLoginVisible() && (
-              <Collapsible open={isDemoOpen} onOpenChange={setIsDemoOpen} className="w-full pt-2">
-                <CollapsibleTrigger asChild>
-                  <button type="button" className="donor-btn donor-btn-outline w-full py-2 text-xs gap-1">
-                    Quick login (dev) {isDemoOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                  </button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="space-y-1.5 pt-2">
-                  <p className="text-[10px] text-center" style={{ color: '#888' }}>
-                    Password for all accounts: <strong style={{ color: '#333' }}>{DEMO_PASSWORD}</strong>
-                  </p>
-                  {STAFF_DEMO_ACCOUNTS.map((a) => (
-                    <div key={a.email} className="donor-card flex items-center justify-between gap-2 px-3 py-2">
-                      <Badge variant="outline" className="text-[10px] shrink-0 border-[#ff6633]/30 text-[#ff6633]">
-                        {getDemoAccountLabel(a.role)}
-                      </Badge>
-                      <button type="button" className="donor-btn donor-btn-outline py-1 px-2 text-[10px] min-h-0 shrink-0" onClick={() => handleDemoLogin(a.email)}>
-                        Login
-                      </button>
-                    </div>
-                  ))}
-                </CollapsibleContent>
-              </Collapsible>
-            )}
           </form>
         </div>
       </div>

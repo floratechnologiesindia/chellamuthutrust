@@ -3,19 +3,23 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Button } from '@/components/ui/button';
-import type { FoodSlotPaymentStatus } from '@/lib/foodSlotUtils';
 import {
-  CASH_PAYMENT_STATUSES,
   FOOD_BOOKING_PAYMENT_MODES,
   FOOD_BOOKING_PAYMENT_MODE_LABELS,
+  PAY_NOW_PAYMENT_STATUSES,
+  normalizePaymentTiming,
   type FoodBookingPaymentMode,
+  type FoodBookingPaymentTiming,
 } from '@/lib/foodPaymentConstants';
 import { computeBalanceDue } from '@/lib/foodPaymentUtils';
 
 export interface FoodBookingPaymentState {
+  timing: FoodBookingPaymentTiming;
   paymentMode: FoodBookingPaymentMode;
-  cashStatus: FoodSlotPaymentStatus;
+  /** Paid (offline) only: Fully / Partially paid */
+  payNowStatus: 'FULLY_PAID' | 'PARTIALLY_PAID';
   amountReceived: string;
+  neftReference: string;
   chequeNumber: string;
   bankName: string;
   chequeImageUrl: string;
@@ -39,15 +43,17 @@ export function FoodBookingPaymentSection({
   idPrefix = '',
 }: FoodBookingPaymentSectionProps) {
   const prefix = idPrefix ? `${idPrefix}-` : '';
+  const timing = normalizePaymentTiming(state.timing);
   const amountReceivedNum = parseFloat(state.amountReceived) || 0;
-  const balanceDue =
-    state.paymentMode === 'Cash' && state.cashStatus === 'PARTIALLY_PAID'
-      ? computeBalanceDue(effectiveAmount, amountReceivedNum)
-      : state.paymentMode === 'NEFT' || state.paymentMode === 'Cheque'
-        ? effectiveAmount
-        : state.cashStatus === 'FULLY_PENDING'
-          ? effectiveAmount
-          : 0;
+  const isPaid = timing === 'PAID';
+  const isYetToPay = timing === 'YET_TO_PAY';
+  const isPayNowOnline = timing === 'PAY_NOW';
+  const isPartial = isPaid && state.payNowStatus === 'PARTIALLY_PAID';
+  const balanceDue = isPartial
+    ? computeBalanceDue(effectiveAmount, amountReceivedNum)
+    : isYetToPay || isPayNowOnline
+      ? effectiveAmount
+      : 0;
 
   return (
     <div className="space-y-4">
@@ -59,135 +65,188 @@ export function FoodBookingPaymentSection({
             {effectiveAmount.toLocaleString('en-IN')}
           </span>
         </div>
-        {balanceDue > 0 && state.paymentMode !== 'NEFT' && (
+        {isPartial && amountReceivedNum > 0 && (
+          <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+            <p>Paid: ₹{amountReceivedNum.toLocaleString('en-IN')}</p>
+            <p>Balance due: ₹{balanceDue.toLocaleString('en-IN')}</p>
+          </div>
+        )}
+        {isYetToPay && effectiveAmount > 0 && (
           <p className="text-xs text-muted-foreground mt-2">
-            Balance due: ₹{balanceDue.toLocaleString('en-IN')}
+            A Razorpay payment link will be sent to the donor on WhatsApp and email. Status stays
+            Yet to Pay until they pay.
           </p>
         )}
-        {state.paymentMode === 'NEFT' && effectiveAmount > 0 && (
+        {isPayNowOnline && effectiveAmount > 0 && (
           <p className="text-xs text-muted-foreground mt-2">
-            Payment link will be sent to the donor via WhatsApp and email after booking.
+            The donor payment page will open after booking so they can pay online immediately.
           </p>
         )}
       </div>
 
       <div className="space-y-3">
-        <Label>Payment Mode *</Label>
+        <Label>Payment timing *</Label>
         <RadioGroup
-          value={state.paymentMode}
-          onValueChange={(v) => onChange({ paymentMode: v as FoodBookingPaymentMode })}
+          value={timing}
+          onValueChange={(v) =>
+            onChange({
+              timing: v as FoodBookingPaymentTiming,
+              ...(v === 'YET_TO_PAY' || v === 'PAY_NOW'
+                ? { paymentMode: 'ONLINE' as const }
+                : state.paymentMode === 'ONLINE'
+                  ? { paymentMode: 'Cash' as const }
+                  : {}),
+            })
+          }
           className="flex flex-wrap gap-4"
         >
-          {FOOD_BOOKING_PAYMENT_MODES.map((mode) => (
-            <div key={mode} className="flex items-center space-x-2">
-              <RadioGroupItem value={mode} id={`${prefix}mode-${mode}`} />
-              <Label htmlFor={`${prefix}mode-${mode}`} className="font-normal cursor-pointer">
-                {FOOD_BOOKING_PAYMENT_MODE_LABELS[mode]}
-              </Label>
-            </div>
-          ))}
+          <div className="flex items-center space-x-2">
+            <RadioGroupItem value="PAID" id={`${prefix}timing-paid`} />
+            <Label htmlFor={`${prefix}timing-paid`} className="font-normal cursor-pointer">
+              Paid
+            </Label>
+          </div>
+          <div className="flex items-center space-x-2">
+            <RadioGroupItem value="YET_TO_PAY" id={`${prefix}timing-yet`} />
+            <Label htmlFor={`${prefix}timing-yet`} className="font-normal cursor-pointer">
+              Yet to Pay
+            </Label>
+          </div>
+          <div className="flex items-center space-x-2">
+            <RadioGroupItem value="PAY_NOW" id={`${prefix}timing-now`} />
+            <Label htmlFor={`${prefix}timing-now`} className="font-normal cursor-pointer">
+              Pay Now
+            </Label>
+          </div>
         </RadioGroup>
       </div>
 
-      {state.paymentMode === 'Cash' && (
-        <div className="space-y-3">
-          <Label>Payment Status *</Label>
-          <RadioGroup
-            value={state.cashStatus}
-            onValueChange={(v) => onChange({ cashStatus: v as FoodSlotPaymentStatus })}
-            className="flex flex-wrap gap-4"
-          >
-            {CASH_PAYMENT_STATUSES.map((status) => (
-              <div key={status} className="flex items-center space-x-2">
-                <RadioGroupItem value={status} id={`${prefix}cash-${status}`} />
-                <Label htmlFor={`${prefix}cash-${status}`} className="font-normal cursor-pointer">
-                  {status === 'FULLY_PAID'
-                    ? 'Fully Paid'
-                    : status === 'PARTIALLY_PAID'
-                      ? 'Partially Paid'
-                      : 'Pending'}
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
+      {isPaid && (
+        <>
+          <div className="space-y-3">
+            <Label>Payment Mode *</Label>
+            <RadioGroup
+              value={state.paymentMode === 'ONLINE' ? 'NEFT' : state.paymentMode}
+              onValueChange={(v) => onChange({ paymentMode: v as FoodBookingPaymentMode })}
+              className="flex flex-wrap gap-4"
+            >
+              {FOOD_BOOKING_PAYMENT_MODES.map((mode) => (
+                <div key={mode} className="flex items-center space-x-2">
+                  <RadioGroupItem value={mode} id={`${prefix}mode-${mode}`} />
+                  <Label htmlFor={`${prefix}mode-${mode}`} className="font-normal cursor-pointer">
+                    {FOOD_BOOKING_PAYMENT_MODE_LABELS[mode]}
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+          </div>
 
-          {state.cashStatus === 'PARTIALLY_PAID' && (
+          <div className="space-y-3">
+            <Label>Payment Status *</Label>
+            <RadioGroup
+              value={state.payNowStatus}
+              onValueChange={(v) =>
+                onChange({ payNowStatus: v as 'FULLY_PAID' | 'PARTIALLY_PAID' })
+              }
+              className="flex flex-wrap gap-4"
+            >
+              {PAY_NOW_PAYMENT_STATUSES.map((status) => (
+                <div key={status} className="flex items-center space-x-2">
+                  <RadioGroupItem value={status} id={`${prefix}status-${status}`} />
+                  <Label htmlFor={`${prefix}status-${status}`} className="font-normal cursor-pointer">
+                    {status === 'FULLY_PAID' ? 'Fully Paid' : 'Partially Paid'}
+                  </Label>
+                </div>
+              ))}
+            </RadioGroup>
+          </div>
+
+          {isPartial && (
             <div className="space-y-3 rounded-lg border p-4 bg-muted/30">
               <div className="space-y-2">
-                <Label htmlFor={`${prefix}amount-received`}>Amount Received (₹) *</Label>
+                <Label htmlFor={`${prefix}amount-received`}>Amount received *</Label>
                 <Input
                   id={`${prefix}amount-received`}
                   type="number"
                   min={1}
-                  max={effectiveAmount}
-                  placeholder="Enter amount received"
+                  max={Math.max(0, effectiveAmount - 1)}
                   value={state.amountReceived}
                   onChange={(e) => onChange({ amountReceived: e.target.value })}
+                  placeholder="Amount paid now"
                 />
-              </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Balance amount</span>
-                <span className="font-medium flex items-center">
-                  <IndianRupee className="h-3 w-3" />
-                  {computeBalanceDue(effectiveAmount, amountReceivedNum).toLocaleString('en-IN')}
-                </span>
               </div>
             </div>
           )}
-        </div>
-      )}
 
-      {state.paymentMode === 'Cheque' && (
-        <div className="space-y-3 rounded-lg border p-4 bg-muted/30">
-          <p className="text-xs text-muted-foreground">
-            Cheque payments remain pending until the admin marks the cheque as realized.
-          </p>
-          <div className="space-y-2">
-            <Label htmlFor={`${prefix}cheque-number`}>Cheque Number *</Label>
-            <Input
-              id={`${prefix}cheque-number`}
-              value={state.chequeNumber}
-              onChange={(e) => onChange({ chequeNumber: e.target.value })}
-              placeholder="Enter cheque number"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${prefix}bank-name`}>Bank Name *</Label>
-            <Input
-              id={`${prefix}bank-name`}
-              value={state.bankName}
-              onChange={(e) => onChange({ bankName: e.target.value })}
-              placeholder="Enter bank name"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label>Cheque Image *</Label>
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={chequeUploading} asChild>
-                <label className="cursor-pointer">
-                  {chequeUploading ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  ) : (
-                    <Upload className="h-4 w-4 mr-2" />
-                  )}
-                  {state.chequeImageUrl ? 'Replace image' : 'Upload image'}
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) onChequeFileSelect?.(file);
-                    }}
+          {state.paymentMode === 'NEFT' && (
+            <div className="space-y-2">
+              <Label htmlFor={`${prefix}neft-ref`}>NEFT reference *</Label>
+              <Input
+                id={`${prefix}neft-ref`}
+                value={state.neftReference}
+                onChange={(e) => onChange({ neftReference: e.target.value })}
+                placeholder="UTR / reference number"
+              />
+            </div>
+          )}
+
+          {state.paymentMode === 'Cheque' && (
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor={`${prefix}cheque-no`}>Cheque number *</Label>
+                  <Input
+                    id={`${prefix}cheque-no`}
+                    value={state.chequeNumber}
+                    onChange={(e) => onChange({ chequeNumber: e.target.value })}
                   />
-                </label>
-              </Button>
-              {state.chequeImageUrl && (
-                <span className="text-xs text-success truncate max-w-[200px]">Uploaded</span>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor={`${prefix}bank-name`}>Bank name *</Label>
+                  <Input
+                    id={`${prefix}bank-name`}
+                    value={state.bankName}
+                    onChange={(e) => onChange({ bankName: e.target.value })}
+                  />
+                </div>
+              </div>
+              {onChequeFileSelect && (
+                <div className="space-y-2">
+                  <Label>Cheque image *</Label>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={chequeUploading}
+                      onClick={() => {
+                        const input = document.createElement('input');
+                        input.type = 'file';
+                        input.accept = 'image/*,.pdf';
+                        input.onchange = () => {
+                          const file = input.files?.[0];
+                          if (file) onChequeFileSelect(file);
+                        };
+                        input.click();
+                      }}
+                    >
+                      {chequeUploading ? (
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      ) : (
+                        <Upload className="h-4 w-4 mr-2" />
+                      )}
+                      Upload
+                    </Button>
+                    {state.chequeImageUrl && (
+                      <span className="text-xs text-muted-foreground truncate max-w-[200px]">
+                        Uploaded
+                      </span>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
-          </div>
-        </div>
+          )}
+        </>
       )}
     </div>
   );

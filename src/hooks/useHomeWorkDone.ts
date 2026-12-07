@@ -403,7 +403,7 @@ export function useWorkDoneTotals(trustId?: string, homeId?: string, dateRange?:
       if (homeId && homeId !== 'all') {
         needsQuery = needsQuery.eq('home_id', homeId);
       }
-      const { count: needsCount } = await needsQuery;
+      const { data: completedNeeds, count: needsCount } = await needsQuery;
 
       // Get completed tasks count
       let tasksQuery = supabase
@@ -414,17 +414,17 @@ export function useWorkDoneTotals(trustId?: string, homeId?: string, dateRange?:
       if (homeId && homeId !== 'all') {
         tasksQuery = tasksQuery.eq('home_id', homeId);
       }
-      const { count: tasksCount } = await tasksQuery;
+      const { data: completedTasks, count: tasksCount } = await tasksQuery;
 
       // Calculate total value
       const foodSlotsValue = foodSlots?.reduce((sum, fs) => sum + (fs.amount || 0), 0) || 0;
       const kindDonationsValue = kindDonations?.reduce((sum, kd) => sum + (kd.estimated_value || 0), 0) || 0;
 
       return {
-        completedFoodSlots: foodSlotsCount || 0,
-        receivedKindDonations: kindDonationsCount || 0,
-        completedNeeds: needsCount || 0,
-        completedTasks: tasksCount || 0,
+        completedFoodSlots: foodSlotsCount ?? foodSlots?.length ?? 0,
+        receivedKindDonations: kindDonationsCount ?? kindDonations?.length ?? 0,
+        completedNeeds: needsCount ?? completedNeeds?.length ?? 0,
+        completedTasks: tasksCount ?? completedTasks?.length ?? 0,
         totalValue: foodSlotsValue + kindDonationsValue,
       };
     },

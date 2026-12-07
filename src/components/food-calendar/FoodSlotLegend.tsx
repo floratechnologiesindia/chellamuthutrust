@@ -7,10 +7,10 @@ const donorLegend = [
 ];
 
 const staffLegend = [
-  { label: 'Open', color: 'bg-muted border border-dashed border-border' },
-  { label: 'Paid Fully', color: 'bg-destructive' },
-  { label: 'Partially Pending', color: 'bg-warning' },
-  { label: 'Fully Pending', color: 'bg-amber-500' },
+  { label: 'Open (unit prep)', color: 'bg-success/80' },
+  { label: 'Booked / Yet to Pay', color: 'bg-warning' },
+  { label: 'Paid (unit prep)', color: 'bg-destructive' },
+  { label: 'Outside Food', color: 'bg-teal-600 ring-2 ring-teal-300' },
 ];
 
 interface FoodSlotLegendProps {

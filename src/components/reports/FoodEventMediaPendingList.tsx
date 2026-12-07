@@ -47,7 +47,9 @@ export function FoodEventMediaPendingList() {
           {items.map((item) => {
             const label = formatFoodSlotLabel(item.time_slot as FoodTimeSlot, item.meal_type);
             const mediaCount =
-              (item.completion_photos?.length || 0) + (item.completion_videos?.length || 0);
+              (item.completion_photos?.length || 0) +
+              (item.completion_videos?.length || 0) +
+              (item.media_link ? 1 : 0);
             return (
               <div
                 key={item.id}

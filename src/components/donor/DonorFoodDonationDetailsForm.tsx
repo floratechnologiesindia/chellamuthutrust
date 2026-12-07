@@ -16,7 +16,7 @@ export type FoodDonationOccasion =
   | 'birthday'
   | 'ancestor_remembrance'
   | 'festival'
-  | 'special_day'
+  | 'wedding_anniversary'
   | 'other';
 
 export type FoodRecurringFrequency = 'one_time' | 'monthly' | 'annual';
@@ -55,7 +55,7 @@ export const OCCASION_LABELS: Record<FoodDonationOccasion, string> = {
   birthday: 'Birthday',
   ancestor_remembrance: 'Memorial Day',
   festival: 'Festival / Celebration',
-  special_day: 'Special Occasion',
+  wedding_anniversary: 'Wedding Anniversary',
   other: 'Others',
 };
 
@@ -96,7 +96,7 @@ export const DonorFoodDonationDetailsForm = ({
     if (initialValues?.address) setAddress(initialValues.address);
   }, [initialValues?.name, initialValues?.phone, initialValues?.pan_number, initialValues?.address]);
 
-  const showRemarks = occasionType === 'special_day' || occasionType === 'other';
+  const showRemarks = occasionType === 'other';
   const phoneReadOnly = Boolean(isExistingDonor && phone.trim());
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -124,10 +124,6 @@ export const DonorFoodDonationDetailsForm = ({
     }
     if (!addr) {
       setError('Address is required');
-      return;
-    }
-    if (occasionType === 'special_day' && !occasionNote.trim()) {
-      setError('Please describe your Special Day in Remarks');
       return;
     }
     if (!donationFor.trim()) {
@@ -307,7 +303,7 @@ export const DonorFoodDonationDetailsForm = ({
       {showRemarks && (
         <div className="space-y-2">
           <Label htmlFor="donor-remarks" className="text-sm font-medium" style={{ color: '#333' }}>
-            Remarks {occasionType === 'special_day' ? '*' : '(optional)'}
+            Remarks (optional)
           </Label>
           <Textarea
             id="donor-remarks"
@@ -315,7 +311,7 @@ export const DonorFoodDonationDetailsForm = ({
             onChange={(e) => setOccasionNote(e.target.value)}
             placeholder="e.g. My son passed the 10th standard examination, Housewarming ceremony"
             rows={3}
-            required={occasionType === 'special_day'}
+            required={false}
             className="donor-input min-h-[88px] p-3 text-sm"
           />
         </div>

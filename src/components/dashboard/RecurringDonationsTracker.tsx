@@ -109,7 +109,8 @@ export function RecurringDonationsTracker() {
     const channels: string[] = [];
     const failures: string[] = [];
 
-    const paymentLink = `${window.location.origin}/pay?donationId=${donation.id}`;
+    const { buildFoodPaymentLink } = await import('@/lib/sendBookingPaymentNotifications');
+    const paymentLink = buildFoodPaymentLink(donation.id);
     const reminderMessage = `Dear ${donation.profiles?.name || 'Donor'}, your recurring donation of ₹${donation.amount_pledged.toLocaleString()} to ${donation.homes?.name || 'the home'} is ${donation.isOverdue ? 'overdue' : 'due soon'}. ${donation.next_due_date ? `Next due date: ${format(new Date(donation.next_due_date), 'MMM dd, yyyy')}.` : ''} Please complete your payment using this link: ${paymentLink}. Thank you for your generous support!`;
 
     try {

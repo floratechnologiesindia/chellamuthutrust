@@ -8,17 +8,7 @@ import { MapPin, Phone, Mail, Baby, Heart, Users, UserCircle, ExternalLink } fro
 import { useAuth } from '@/contexts/AuthContext';
 import type { HomePhoto } from '@/hooks/useHomePhotos';
 import type { HomeWithTrust } from '@/hooks/useAssignedHome';
-import type { Database } from '@/integrations/supabase/types';
-
-type HomeType = Database['public']['Enums']['home_type'];
-
-export const homeTypeLabels: Record<HomeType, string> = {
-  children_home: 'Children Home',
-  old_age_home: 'Old Age Home',
-  mixed: 'Mixed Care',
-  others: 'Other',
-  special_children: 'Special Children Home',
-};
+import { homeTypeLabel } from '@/lib/homeTypeConstants';
 
 interface HomeProfileViewProps {
   home: HomeWithTrust;
@@ -41,7 +31,9 @@ export function HomeProfileView({ home, photos, showSupportCta = true }: HomePro
         {/* 1. Name */}
         <div>
           <div className="flex flex-wrap items-center gap-3 mb-2">
-            <Badge variant="secondary">{homeTypeLabels[home.type]}</Badge>
+            <Badge variant="secondary" className="max-w-full whitespace-normal text-left">
+              {homeTypeLabel(home.type)}
+            </Badge>
             {trust && <span className="text-sm text-primary">{trust.name}</span>}
           </div>
           <h1 className="font-display text-3xl md:text-4xl font-bold">{home.name}</h1>

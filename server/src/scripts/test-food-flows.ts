@@ -52,7 +52,7 @@ async function main() {
   const [donor, warden, admin, home] = await Promise.all([
     User.findOne({ email: 'donor@chellamuthu.local' }).lean(),
     User.findOne({ email: 'warden@chellamuthu.local' }).lean(),
-    User.findOne({ email: 'admin@chellamuthu.local' }).lean(),
+    User.findOne({ email: 'admin@msctrust.org' }).lean(),
     Home.findOne().lean(),
   ]);
 

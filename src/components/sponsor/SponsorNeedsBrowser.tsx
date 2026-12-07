@@ -22,6 +22,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isNeedVisibleToDonors } from '@/lib/needApprovalUtils';
 
 const categoryIcons: Record<string, React.ElementType> = {
   utensils: Utensils,
@@ -63,10 +64,9 @@ export const SponsorNeedsBrowser = ({
   const availableNeeds = useMemo(
     () =>
       needs.filter((need) => {
-        if (need.status === 'COMPLETED' || need.status === 'CANCELLED') return false;
         if (excludeFoodCategory && foodCategoryIds.has(need.category_id)) return false;
-        // Donor-facing lists only show admin-approved campaigns
-        if (need.approval_status !== 'APPROVED') return false;
+        // APPROVED only; completed/cancelled never listed for donors
+        if (!isNeedVisibleToDonors(need.approval_status, need.status)) return false;
         return true;
       }),
     [needs, excludeFoodCategory, foodCategoryIds],

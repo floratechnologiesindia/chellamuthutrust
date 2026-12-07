@@ -10,8 +10,10 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { Settings as SettingsIcon, Plus, Pencil, Trash2, Home, UtensilsCrossed, Sun, Cloud, Moon, Cookie, Loader2 } from 'lucide-react';
+import { Settings as SettingsIcon, Plus, Pencil, Trash2, Home, UtensilsCrossed, Sun, Cloud, Moon, Cookie, Loader2, Building2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useNavigate } from 'react-router-dom';
+import { useTrusts } from '@/hooks/useHomes';
 import { useFoodSlotPricing, useUpdateFoodSlotPricing, FoodSlotPricing } from '@/hooks/useFoodSlotPricing';
 import {
   useAllHomeTypes,
@@ -27,16 +29,14 @@ import {
   useDeleteReligion,
   Religion,
 } from '@/hooks/useReligions';
-import {
-  useAllDonorCategories,
-  useCreateDonorCategory,
-  useUpdateDonorCategory,
-  useDeleteDonorCategory,
-  DonorCategory,
-} from '@/hooks/useDonorCategories';
 import { EnhancedCategoriesSection } from '@/components/settings/EnhancedCategoriesSection';
+import { DONOR_TYPE_OPTIONS } from '@/lib/donorTypeConstants';
 
 const Settings = () => {
+  const navigate = useNavigate();
+  const { data: trusts = [] } = useTrusts();
+  const primaryTrust = trusts[0];
+
   return (
     <MainLayout>
       <div className="container py-8">
@@ -46,15 +46,43 @@ const Settings = () => {
           <SettingsIcon className="h-8 w-8 text-primary" />
           <div>
             <h1 className="text-3xl font-bold">Settings</h1>
-            <p className="text-muted-foreground">Manage categories, project types, and subcategories</p>
+            <p className="text-muted-foreground">Manage organisation profile, categories, and pricing</p>
           </div>
         </div>
 
         <div className="space-y-6">
+          <Card>
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Building2 className="h-5 w-5" />
+                  Organisation
+                </CardTitle>
+                <CardDescription>
+                  {primaryTrust
+                    ? `${primaryTrust.name} — edit foundation name, address, and contact details`
+                    : 'Set up the foundation profile used across projects and receipts'}
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  navigate(
+                    primaryTrust
+                      ? `/super-admin/trusts/${primaryTrust.id}/edit`
+                      : '/super-admin/trusts/new',
+                  )
+                }
+              >
+                {primaryTrust ? 'Edit profile' : 'Set up'}
+              </Button>
+            </CardHeader>
+          </Card>
           <FoodDistributionPricingSection />
           <HomeTypesSection />
           <ReligionsSection />
-          <DonorCategoriesSection />
+          <DonorTypesFixedSection />
           <EnhancedCategoriesSection />
         </div>
       </div>
@@ -674,246 +702,24 @@ const BADGE_COLORS = [
   { value: 'gray', label: 'Gray', className: 'bg-gray-100 text-gray-800' },
 ];
 
-// Donor Categories Management Section
-const DonorCategoriesSection = () => {
-  const { data: donorCategories, isLoading } = useAllDonorCategories();
-  const createDonorCategory = useCreateDonorCategory();
-  const updateDonorCategory = useUpdateDonorCategory();
-  const deleteDonorCategory = useDeleteDonorCategory();
-
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [editingCategory, setEditingCategory] = useState<DonorCategory | null>(null);
-  const [formData, setFormData] = useState({ key: '', label: '', description: '', color: 'gray' });
-
-  const generateKey = (label: string) => {
-    return label.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
-  };
-
-  const handleOpenDialog = (category?: DonorCategory) => {
-    if (category) {
-      setEditingCategory(category);
-      setFormData({
-        key: category.key,
-        label: category.label,
-        description: category.description || '',
-        color: category.color || 'gray',
-      });
-    } else {
-      setEditingCategory(null);
-      setFormData({ key: '', label: '', description: '', color: 'gray' });
-    }
-    setIsDialogOpen(true);
-  };
-
-  const handleSubmit = async () => {
-    if (!formData.label || !formData.key) {
-      toast.error('Label and Key are required');
-      return;
-    }
-
-    try {
-      if (editingCategory) {
-        await updateDonorCategory.mutateAsync({
-          id: editingCategory.id,
-          key: formData.key,
-          label: formData.label,
-          description: formData.description || undefined,
-          color: formData.color || 'gray',
-        });
-        toast.success('Donor category updated successfully');
-      } else {
-        await createDonorCategory.mutateAsync({
-          key: formData.key,
-          label: formData.label,
-          description: formData.description || undefined,
-          color: formData.color || 'gray',
-        });
-      }
-      setIsDialogOpen(false);
-    } catch (error) {
-      toast.error('Failed to save donor category');
-    }
-  };
-
-  const handleToggleActive = async (category: DonorCategory) => {
-    try {
-      await updateDonorCategory.mutateAsync({
-        id: category.id,
-        is_active: !category.is_active,
-      });
-      toast.success(`Donor category ${category.is_active ? 'deactivated' : 'activated'}`);
-    } catch (error) {
-      toast.error('Failed to update donor category');
-    }
-  };
-
-  const handleDelete = async (category: DonorCategory) => {
-    if (!confirm(`Are you sure you want to delete "${category.label}"?`)) return;
-
-    try {
-      await deleteDonorCategory.mutateAsync(category.id);
-    } catch (error) {
-      toast.error('Failed to delete donor category');
-    }
-  };
-
-  const getColorBadgeClass = (color: string | null) => {
-    return BADGE_COLORS.find(c => c.value === color)?.className || 'bg-gray-100 text-gray-800';
-  };
-
+/** Fixed donor types — no longer editable in Settings (category UI removed). */
+const DonorTypesFixedSection = () => {
   return (
-    <>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <SettingsIcon className="h-5 w-5" />
-              Donor Categories
-            </CardTitle>
-            <CardDescription>Manage donor category options for donor profiles</CardDescription>
-          </div>
-          <Button onClick={() => handleOpenDialog()}>
-            <Plus className="h-4 w-4 mr-2" />
-            Add Category
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <p className="text-center py-8 text-muted-foreground">Loading...</p>
-          ) : (
-            <div className="space-y-2">
-              {donorCategories?.map((category) => (
-                <div
-                  key={category.id}
-                  className="flex items-center justify-between p-4 border rounded-lg bg-card hover:bg-muted/50"
-                >
-                  <div className="flex items-center gap-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium">{category.label}</p>
-                        <Badge className={getColorBadgeClass(category.color)}>
-                          {category.color}
-                        </Badge>
-                      </div>
-                      <p className="text-sm text-muted-foreground">{category.key}</p>
-                      {category.description && (
-                        <p className="text-xs text-muted-foreground mt-1">{category.description}</p>
-                      )}
-                    </div>
-                    <Badge variant={category.is_active ? 'default' : 'secondary'}>
-                      {category.is_active ? 'Active' : 'Inactive'}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      checked={category.is_active ?? false}
-                      onCheckedChange={() => handleToggleActive(category)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleOpenDialog(category)}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => handleDelete(category)}
-                    >
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-              {(!donorCategories || donorCategories.length === 0) && (
-                <p className="text-center py-8 text-muted-foreground">
-                  No donor categories found. Click "Add Category" to create one.
-                </p>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Donor Category Dialog */}
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editingCategory ? 'Edit Donor Category' : 'Add Donor Category'}</DialogTitle>
-            <DialogDescription>
-              {editingCategory ? 'Update donor category details' : 'Create a new donor category option'}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="dc-label">Label *</Label>
-              <Input
-                id="dc-label"
-                value={formData.label}
-                onChange={(e) => {
-                  const label = e.target.value;
-                  setFormData(prev => ({
-                    ...prev,
-                    label,
-                    key: editingCategory ? prev.key : generateKey(label),
-                  }));
-                }}
-                placeholder="e.g., Monthly Donor"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="dc-key">Key *</Label>
-              <Input
-                id="dc-key"
-                value={formData.key}
-                readOnly
-                className="bg-muted"
-                placeholder="e.g., monthly"
-              />
-              <p className="text-xs text-muted-foreground">Auto-generated from label (snake_case)</p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="dc-color">Badge Color</Label>
-              <Select
-                value={formData.color}
-                onValueChange={(value) => setFormData(prev => ({ ...prev, color: value }))}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select color" />
-                </SelectTrigger>
-                <SelectContent>
-                  {BADGE_COLORS.map((color) => (
-                    <SelectItem key={color.value} value={color.value}>
-                      <div className="flex items-center gap-2">
-                        <span className={`inline-block w-3 h-3 rounded-full ${color.className.split(' ')[0]}`}></span>
-                        {color.label}
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="dc-description">Description</Label>
-              <Textarea
-                id="dc-description"
-                value={formData.description}
-                onChange={(e) => setFormData(prev => ({ ...prev, description: e.target.value }))}
-                placeholder="Brief description (optional)"
-                rows={2}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsDialogOpen(false)}>Cancel</Button>
-            <Button onClick={handleSubmit} disabled={createDonorCategory.isPending || updateDonorCategory.isPending}>
-              {editingCategory ? 'Update' : 'Create'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <Card>
+      <CardHeader>
+        <CardTitle>Donor Types</CardTitle>
+        <CardDescription>
+          Fixed list used on Add Donor and bulk upload. Donor Category was removed — type is the single field.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-wrap gap-2">
+        {DONOR_TYPE_OPTIONS.map((o) => (
+          <Badge key={o.key} variant="secondary">
+            {o.label}
+          </Badge>
+        ))}
+      </CardContent>
+    </Card>
   );
 };
 

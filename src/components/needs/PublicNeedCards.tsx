@@ -8,6 +8,7 @@ import { ArrowRight, MapPin } from 'lucide-react';
 import { useNeeds, type NeedWithRelations } from '@/hooks/useNeeds';
 import { getCategoryIcon } from '@/lib/categoryIcons';
 import { formatCurrency } from '@/lib/formatters';
+import { isNeedVisibleToDonors } from '@/lib/needApprovalUtils';
 
 const statusColors: Record<string, string> = {
   OPEN: 'bg-success/10 text-success border-success/20',
@@ -73,7 +74,7 @@ const PublicNeedCards = () => {
   const { data: needs, isLoading } = useNeeds();
 
   const openNeeds = needs
-    ?.filter(n => n.status === 'OPEN' || n.status === 'PARTIAL')
+    ?.filter((n) => isNeedVisibleToDonors(n.approval_status, n.status))
     .slice(0, 6) || [];
 
   if (isLoading) {

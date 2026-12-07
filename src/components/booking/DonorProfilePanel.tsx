@@ -5,7 +5,7 @@ import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { 
   User, Phone, Mail, Building2, MapPin, CreditCard, 
-  ArrowLeft, CalendarPlus, IndianRupee, Calendar, Utensils,
+  ArrowLeft, HandHelping, IndianRupee, Calendar, Utensils,
   Landmark, Gift
 } from 'lucide-react';
 import { type DonorWithStats } from '@/hooks/useDonors';
@@ -333,11 +333,11 @@ export const DonorProfilePanel = ({ donor, onProceed, onBack }: DonorProfilePane
         </Card>
       </div>
 
-      {/* Create Event Button */}
+      {/* Book a Donation */}
       <div className="flex justify-center">
         <Button size="lg" onClick={onProceed} className="gap-2">
-          <CalendarPlus className="h-5 w-5" />
-          Create Event for {donor.name}
+          <HandHelping className="h-5 w-5" />
+          Book a Donation for {donor.name}
         </Button>
       </div>
     </div>

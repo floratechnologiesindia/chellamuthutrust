@@ -67,8 +67,8 @@ Default accounts (after `npm run seed`):
 
 | Role | Email |
 |------|-------|
-| Super Admin | `superadmin@chellamuthu.local` |
-| Admin | `admin@chellamuthu.local` |
+| Super Admin | `superadmin@msctrust.org` |
+| Admin | `admin@msctrust.org` |
 | Finance | `finance@chellamuthu.local` |
 | Employee | `employee@chellamuthu.local` |
 | Warden | `warden@chellamuthu.local` |
@@ -80,10 +80,11 @@ Password for all: `Chellamuthu@2026`
 
 This CRM runs as **two separate web panels** on different subdomains:
 
-| Portal | Production URL | Local URL | Purpose |
-|--------|----------------|-----------|---------|
-| **Donor** | `donor.msctrust.com` | http://donor.localhost:8080 | Donations, sponsor needs, food calendar, My Account |
-| **App (staff)** | `app.msctrust.com` | http://app.localhost:8080 | Admin, warden, finance, operations |
+| Portal | Production URL | Also live | Local URL | Purpose |
+|--------|----------------|-----------|-----------|---------|
+| **Donor** | `https://donor.msctrust.org` | `https://donor.msctrustcrm.com` | http://donor.localhost:8080 | Donations, sponsor needs, food calendar, My Account |
+| **Staff (CRM)** | `https://crm.msctrust.org` | `https://app.msctrustcrm.com` | http://app.localhost:8080 | Admin, warden, finance, operations |
+| **API** | `https://api.msctrust.org` | `https://api.msctrustcrm.com` | http://localhost:3001 | REST API and uploads |
 
 The marketing website lives at [msctrust.org](https://msctrust.org). Donors are redirected from the website into the donor portal — the panel header includes the same site navigation so the experience feels continuous.
 
@@ -133,10 +134,10 @@ See `.env.example` for the full list. Key variables:
 
 | Variable | Description |
 |----------|-------------|
-| `VITE_API_URL` | Frontend API base URL (default: `/api`) |
+| `VITE_API_URL` | Frontend API base URL (prod: `https://api.msctrust.org/api`) |
 | `VITE_WEBSITE_URL` | Public website URL (default: `https://msctrust.org`) |
-| `VITE_DONOR_PORTAL_URL` | Donor panel URL (default: `http://donor.localhost:8080`) |
-| `VITE_APP_PORTAL_URL` | Staff panel URL (default: `http://app.localhost:8080`) |
+| `VITE_DONOR_PORTAL_URL` | Donor panel URL (prod: `https://donor.msctrust.org`) |
+| `VITE_APP_PORTAL_URL` | Staff CRM URL (prod: `https://crm.msctrust.org`) |
 | `MONGODB_URI` | MongoDB connection string |
 | `JWT_SECRET` | JWT signing secret |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Payment gateway |

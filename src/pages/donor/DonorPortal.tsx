@@ -7,11 +7,10 @@ import { DonorNeedsSection } from '@/components/donor/DonorNeedsSection';
 import { DonorOtpAuth } from '@/components/donor/DonorOtpAuth';
 import MyDonations from '@/pages/MyDonations';
 import DonorProfile from '@/pages/DonorProfile';
-import { DonorImpactsSection } from '@/components/donor/DonorImpactsSection';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
-const VALID_TABS = new Set<DonorPortalTab>(['food', 'sponsor', 'donations', 'impacts', 'account']);
+const VALID_TABS = new Set<DonorPortalTab>(['food', 'sponsor', 'donations', 'account']);
 
 const parseTab = (value: string | null): DonorPortalTab => {
   if (value && VALID_TABS.has(value as DonorPortalTab)) {
@@ -81,8 +80,6 @@ const DonorPortal = () => {
         return <DonorNeedsSection />;
       case 'donations':
         return renderAuthGate(<MyDonations embedded />);
-      case 'impacts':
-        return renderAuthGate(<DonorImpactsSection />);
       case 'account':
         return renderAuthGate(<DonorProfile embedded />);
       default:

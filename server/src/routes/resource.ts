@@ -152,6 +152,20 @@ export function createResourceRouter(options: ResourceOptions) {
       }
     }
 
+    if (options.name === 'food_slots') {
+      const { slotIsBooked } = await import('../services/foodSlot.service.js');
+      const existingSlot = existing as { status?: string; donor_id?: string };
+      if (
+        slotIsBooked({ status: String(existingSlot.status || '') }) &&
+        existingSlot.donor_id &&
+        req.body?.donor_id
+      ) {
+        if (String(req.body.donor_id) !== String(existingSlot.donor_id)) {
+          throw new AppError('This slot is already booked and cannot be booked again', 409);
+        }
+      }
+    }
+
     const doc = await model.findByIdAndUpdate(req.params.id, req.body, { new: true });
     if (!doc) return res.status(404).json({ error: 'Not found' });
     if (options.name === 'food_slots') {

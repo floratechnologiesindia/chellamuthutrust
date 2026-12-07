@@ -25,7 +25,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { cn } from '@/lib/utils';
-import { useHomes, useTrusts } from '@/hooks/useHomes';
+import { useHomes } from '@/hooks/useHomes';
 import { useCategories, useSubcategories, useSubSubcategories } from '@/hooks/useCategories';
 import { useNeed, useCreateNeed, useUpdateNeed } from '@/hooks/useNeeds';
 import { useAuth } from '@/contexts/AuthContext';
@@ -33,7 +33,7 @@ import { useActiveProject } from '@/hooks/useActiveProject';
 import { FoodDistributionTableView } from '@/components/food-calendar/FoodDistributionTableView';
 import { NeedAttachmentUpload } from '@/components/needs/NeedAttachmentUpload';
 import { CorpusFundForm } from '@/components/corpus-fund/CorpusFundForm';
-import { buildNeedApprovalUpdate } from '@/lib/needApprovalUtils';
+import { buildNeedApprovalUpdate, isNeedVisibleToDonors } from '@/lib/needApprovalUtils';
 import type { Database } from '@/integrations/supabase/types';
 
 type HelpMode = Database['public']['Enums']['help_mode'];
@@ -943,36 +943,39 @@ const NeedForm = () => {
               </CardContent>
             </Card>
 
-            {/* Approval — admin only when editing */}
+            {/* Donor visibility — admin only when editing */}
             {isEditing && isAdmin && (
               <Card>
                 <CardHeader>
-                  <CardTitle>Approval Status</CardTitle>
+                  <CardTitle>Donor visibility</CardTitle>
                   <CardDescription>
-                    Review and publish this requirement to the donor campaign page
+                    Hidden by default. Show this requirement on the donor Campaigns page only when ready.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="space-y-3">
-                    <Label>Approval Status *</Label>
+                    <Label>Show to donors</Label>
                     <RadioGroup
-                      value={formData.approval_status}
-                      onValueChange={(value: 'PENDING' | 'APPROVED' | 'REJECTED') => 
-                        setFormData(prev => ({ ...prev, approval_status: value }))
+                      value={isNeedVisibleToDonors(formData.approval_status) ? 'SHOW' : 'HIDE'}
+                      onValueChange={(value: 'SHOW' | 'HIDE') =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          approval_status: value === 'SHOW' ? 'APPROVED' : 'PENDING',
+                        }))
                       }
                       className="flex gap-4"
                     >
                       <div className="flex items-center space-x-2">
-                        <RadioGroupItem value="PENDING" id="pending" />
-                        <Label htmlFor="pending" className="font-normal cursor-pointer text-amber-600">Pending</Label>
+                        <RadioGroupItem value="HIDE" id="donor-hide" />
+                        <Label htmlFor="donor-hide" className="font-normal cursor-pointer text-muted-foreground">
+                          Hide
+                        </Label>
                       </div>
                       <div className="flex items-center space-x-2">
-                        <RadioGroupItem value="APPROVED" id="approved" />
-                        <Label htmlFor="approved" className="font-normal cursor-pointer text-green-600">Approved</Label>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <RadioGroupItem value="REJECTED" id="rejected" />
-                        <Label htmlFor="rejected" className="font-normal cursor-pointer text-destructive">Not Approved</Label>
+                        <RadioGroupItem value="SHOW" id="donor-show" />
+                        <Label htmlFor="donor-show" className="font-normal cursor-pointer text-green-600">
+                          Show
+                        </Label>
                       </div>
                     </RadioGroup>
                   </div>
@@ -980,7 +983,7 @@ const NeedForm = () => {
                   {formData.approval_status === 'APPROVED' && (
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-2">
-                        <Label>Requirement Approved Date</Label>
+                        <Label>Shown date</Label>
                         <Popover open={approvalDateOpen} onOpenChange={setApprovalDateOpen}>
                           <PopoverTrigger asChild>
                             <Button
@@ -993,7 +996,7 @@ const NeedForm = () => {
                               <CalendarIcon className="mr-2 h-4 w-4" />
                               {formData.approved_at
                                 ? format(formData.approved_at, "PPP")
-                                : "Select approval date"}
+                                : "Select date"}
                             </Button>
                           </PopoverTrigger>
                           <PopoverContent className="w-auto p-0">
@@ -1010,7 +1013,7 @@ const NeedForm = () => {
                         </Popover>
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="approved_by">Requirement Approved By</Label>
+                        <Label htmlFor="approved_by">Shown by</Label>
                         <Input
                           id="approved_by"
                           placeholder="Name and designation"
@@ -1022,10 +1025,10 @@ const NeedForm = () => {
                   )}
 
                   <div className="space-y-2">
-                    <Label htmlFor="approval_notes">Approval Notes</Label>
+                    <Label htmlFor="approval_notes">Notes</Label>
                     <Textarea
                       id="approval_notes"
-                      placeholder="Add any notes about the approval decision..."
+                      placeholder="Optional notes about donor visibility..."
                       value={formData.approval_notes}
                       onChange={(e) => setFormData(prev => ({ ...prev, approval_notes: e.target.value }))}
                       rows={2}

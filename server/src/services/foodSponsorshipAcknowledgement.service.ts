@@ -4,6 +4,7 @@ import { User } from '../models/User.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { sendDonorEmail, sendWhatsApp } from './integrations.service.js';
 import { formatInr, notifyDonor, timeSlotLabel, DONOR_NOTIFICATION_TYPES } from './donorNotification.service.js';
+import { formatDonorSalutationTitle } from '../utils/donorType.js';
 
 const TRUST_NAME = 'M.S. Chellamuthu Trust and Research Foundation';
 
@@ -52,12 +53,52 @@ export function buildDetailFromSlot(slot: IFoodSlot, homeName: string): string {
   return clause;
 }
 
+const MEAL_LABELS: Record<string, string> = {
+  MORNING: 'Breakfast',
+  AFTERNOON: 'Lunch',
+  EVENING: 'Dinner',
+  REFRESHMENTS: 'Refreshments',
+  OUTSIDE_FOOD: 'Outside Food',
+};
+
+/** Build "Lunch ₹4,500 × 2 = ₹9,000" style lines for multi-meal bookings. */
+export function buildMealBreakupLines(slots: IFoodSlot[]): string[] {
+  const groups = new Map<string, { label: string; qty: number; unit: number }>();
+  for (const slot of slots) {
+    let label = MEAL_LABELS[slot.time_slot] || slot.time_slot;
+    if (slot.time_slot === 'OUTSIDE_FOOD' && slot.meal_type) {
+      label = `Outside Food (${slot.meal_type})`;
+    } else if (slot.time_slot === 'REFRESHMENTS' && slot.meal_type) {
+      label = `Refreshments (with ${slot.meal_type})`;
+    }
+    const unit = Number(slot.amount) || 0;
+    const key = `${label}|${unit}`;
+    const existing = groups.get(key);
+    if (existing) existing.qty += 1;
+    else groups.set(key, { label, qty: 1, unit });
+  }
+  return [...groups.values()].map((g) => {
+    const lineTotal = g.unit * g.qty;
+    if (g.unit <= 0) return `${g.label} × ${g.qty}`;
+    return `${g.label} ${formatInr(g.unit)} × ${g.qty} = ${formatInr(lineTotal)}`;
+  });
+}
+
 export function buildFoodSponsorshipAcknowledgementMessage(params: {
   donorName: string;
+  title?: string | null;
   totalAmount: number;
   detailClause: string;
+  breakupLines?: string[];
 }): { subject: string; text: string; html: string } {
-  const greeting = params.donorName.trim() ? `Dear ${params.donorName.trim()},` : 'Dear Donor,';
+  const salutation = formatDonorSalutationTitle(params.title);
+  const name = params.donorName.trim() || 'Donor';
+  const greeting = salutation ? `Dear ${salutation} ${name},` : `Dear ${name},`;
+
+  const breakupBlock =
+    params.breakupLines && params.breakupLines.length > 0
+      ? `\n\nEvent breakup:\n${params.breakupLines.map((l) => `• ${l}`).join('\n')}\nTotal: ${formatInr(params.totalAmount)}/-`
+      : '';
 
   const text = `${greeting}
 
@@ -65,7 +106,7 @@ Greetings from ${TRUST_NAME}!
 
 Thank you for registering your sponsorship with us.
 
-We are grateful for your generous contribution of ${formatInr(params.totalAmount)} ${params.detailClause}.
+We are grateful for your generous contribution of ${formatInr(params.totalAmount)} ${params.detailClause}.${breakupBlock}
 
 Your kindness will help us serve those in need with dignity and care. We are honored to have you as a valued member of the Chellamuthu Trust family.
 
@@ -119,7 +160,7 @@ export async function sendFoodSponsorshipAcknowledgement(
   }
 
   const donorId = donorIds[0]!;
-  const donor = await User.findById(donorId).select('name email phone role status').lean();
+  const donor = await User.findById(donorId).select('name email phone role status title').lean();
   if (!donor || donor.role !== 'donor') {
     throw new AppError('Donor not found', 404);
   }
@@ -129,11 +170,16 @@ export async function sendFoodSponsorshipAcknowledgement(
   const homeNames = new Map(homes.map((h) => [h._id, h.name]));
 
   const totalAmount = pending.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+  const resolvedTotal =
+    totalAmount || pending.reduce((sum, s) => sum + (Number(s.amount_paid) || 0), 0);
   const detailClause = combineDetailClauses(pending as IFoodSlot[], homeNames);
+  const breakupLines = buildMealBreakupLines(pending as IFoodSlot[]);
   const { subject, text, html } = buildFoodSponsorshipAcknowledgementMessage({
     donorName: donor.name || 'Donor',
-    totalAmount: totalAmount || pending.reduce((sum, s) => sum + (Number(s.amount_paid) || 0), 0),
+    title: (donor as { title?: string }).title,
+    totalAmount: resolvedTotal,
     detailClause,
+    breakupLines,
   });
 
   let emailSent = false;

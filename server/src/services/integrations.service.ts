@@ -12,7 +12,13 @@ function getTransporter() {
   });
 }
 
-export async function sendDonorEmail(to: string, subject: string, html: string, text?: string) {
+export async function sendDonorEmail(
+  to: string,
+  subject: string,
+  html: string,
+  text?: string,
+  attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>,
+) {
   const transporter = getTransporter();
   if (!transporter) throw new AppError('Email service not configured', 500);
   await transporter.sendMail({
@@ -21,23 +27,334 @@ export async function sendDonorEmail(to: string, subject: string, html: string, 
     subject,
     html,
     text: text || html.replace(/<[^>]+>/g, ''),
+    attachments,
   });
   return { success: true };
 }
 
-export async function sendWhatsApp(phone: string, message: string, templateName = 'new_template') {
-  if (!env.watiApiEndpoint || !env.watiAccessToken) throw new AppError('WhatsApp service not configured', 500);
-  const cleanPhone = phone.replace(/[^0-9]/g, '');
-  const response = await fetch(`${env.watiApiEndpoint}/api/v1/sendTemplateMessage?whatsappNumber=${cleanPhone}`, {
+function cleanWhatsAppPhone(phone: string): string {
+  let digits = phone.replace(/[^0-9]/g, '');
+  // Donor OTP storage uses 10-digit Indian numbers; WhatsApp needs country code.
+  if (digits.length === 10) digits = `91${digits}`;
+  return digits;
+}
+
+function extractOtpCode(message: string): string | null {
+  const match = message.match(/\b(\d{4,8})\b/);
+  return match?.[1] ?? null;
+}
+
+function isAskEvaOtpTemplate(templateName: string): boolean {
+  const configured = (env.askevaOtpTemplate || 'otp_login').toLowerCase();
+  return templateName.toLowerCase() === configured || templateName.toLowerCase() === 'otp_login';
+}
+
+async function postAskEva(payload: Record<string, unknown>) {
+  if (!env.askevaToken) throw new AppError('AskEva WhatsApp is not configured', 500);
+  const url = `${env.askevaBaseUrl}?token=${encodeURIComponent(env.askevaToken)}`;
+  const response = await fetch(url, {
     method: 'POST',
-    headers: { Authorization: env.watiAccessToken, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ template_name: templateName, broadcast_name: 'chellamuthu', parameters: [{ name: 'message', value: message }] }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   });
+
+  const bodyText = await response.text();
+  let body: Record<string, unknown> = {};
+  try {
+    body = bodyText ? (JSON.parse(bodyText) as Record<string, unknown>) : {};
+  } catch {
+    body = { raw: bodyText };
+  }
+
+  if (!response.ok || body.error || body.code) {
+    const detail =
+      (typeof body.message === 'string' && body.message) ||
+      (typeof body.error === 'string' && body.error) ||
+      bodyText ||
+      `HTTP ${response.status}`;
+    throw new AppError(`WhatsApp send failed: ${detail}`, 500);
+  }
+
+  return {
+    success: true,
+    provider: 'askeva' as const,
+    message_id: (body.messages as { id?: string }[] | undefined)?.[0]?.id,
+    raw: body,
+  };
+}
+
+async function sendAskEvaOtp(phone: string, otp: string, templateName: string) {
+  return postAskEva({
+    to: cleanWhatsAppPhone(phone),
+    type: 'template',
+    template: {
+      name: templateName || env.askevaOtpTemplate,
+      language: {
+        policy: 'deterministic',
+        code: env.askevaTemplateLang,
+      },
+      components: [
+        {
+          type: 'body',
+          parameters: [{ type: 'text', text: otp }],
+        },
+        {
+          type: 'button',
+          sub_type: 'url',
+          index: '0',
+          parameters: [{ type: 'text', text: otp }],
+        },
+      ],
+    },
+  });
+}
+
+export async function sendAskEvaThankYouLetter(params: {
+  phone: string;
+  donorName: string;
+  reference: string;
+  pdfUrl: string;
+  filename?: string;
+  templateName?: string;
+}) {
+  const templateName = params.templateName || env.askevaThankYouTemplate || 'thank_you_letter';
+  const filename = params.filename || 'ThankYou_Letter.pdf';
+  const donorName = (params.donorName || 'Donor').slice(0, 60);
+  const reference = (params.reference || 'Thank-you letter').slice(0, 60);
+
+  return postAskEva({
+    to: cleanWhatsAppPhone(params.phone),
+    type: 'template',
+    template: {
+      name: templateName,
+      language: {
+        policy: 'deterministic',
+        code: env.askevaTemplateLang,
+      },
+      components: [
+        {
+          type: 'header',
+          parameters: [
+            {
+              type: 'document',
+              document: {
+                link: params.pdfUrl,
+                filename,
+              },
+            },
+          ],
+        },
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: donorName },
+            { type: 'text', text: reference },
+          ],
+        },
+      ],
+    },
+  });
+}
+
+/**
+ * AskEva template body (register in AskEva / Meta as `food_payment_link` or ASKEVA_FOOD_PAYMENT_LINK_TEMPLATE):
+ *
+ * Dear {{1}},
+ *
+ * Thank you for your food sponsorship with M.S. Chellamuthu Trust.
+ *
+ * Home: {{2}}
+ * Date: {{3}}
+ * Amount: ₹{{4}}
+ *
+ * Please complete payment here:
+ * {{5}}
+ *
+ * Thank you for your support.
+ */
+export async function sendAskEvaFoodPaymentLink(params: {
+  phone: string;
+  donorName: string;
+  homeName: string;
+  date: string;
+  amount: number;
+  paymentLink: string;
+  templateName?: string;
+}) {
+  const templateName =
+    params.templateName || env.askevaFoodPaymentLinkTemplate || 'food_payment_link';
+  const donorName = (params.donorName || 'Donor').slice(0, 60);
+  const homeName = (params.homeName || 'Project').slice(0, 60);
+  const date = (params.date || '').slice(0, 40);
+  const amount = Math.round(params.amount).toLocaleString('en-IN').slice(0, 20);
+  const paymentLink = (params.paymentLink || '').slice(0, 2000);
+
+  return postAskEva({
+    to: cleanWhatsAppPhone(params.phone),
+    type: 'template',
+    template: {
+      name: templateName,
+      language: {
+        policy: 'deterministic',
+        code: env.askevaTemplateLang,
+      },
+      components: [
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: donorName },
+            { type: 'text', text: homeName },
+            { type: 'text', text: date },
+            { type: 'text', text: amount },
+            { type: 'text', text: paymentLink },
+          ],
+        },
+      ],
+    },
+  });
+}
+
+/**
+ * Resolve optional CRM CTA URL to Meta Visit Website dynamic suffix.
+ * Template button must be registered as: `${TRUST_WEBSITE_BASE_URL}/{{1}}`
+ */
+export function resolvePromotionCtaSuffix(ctaUrl?: string | null): string {
+  const base = env.trustWebsiteBaseUrl.replace(/\/+$/, '');
+  const raw = (ctaUrl || '').trim();
+  if (!raw) return '';
+
+  if (!/^https?:\/\//i.test(raw)) {
+    return raw.replace(/^\/+/, '');
+  }
+
+  let parsed: URL;
+  let baseParsed: URL;
+  try {
+    parsed = new URL(raw);
+    baseParsed = new URL(base.includes('://') ? base : `https://${base}`);
+  } catch {
+    throw new AppError('Invalid CTA URL', 400);
+  }
+
+  const host = (h: string) => h.replace(/^www\./i, '').toLowerCase();
+  if (host(parsed.hostname) !== host(baseParsed.hostname)) {
+    throw new AppError(`CTA URL must be on ${baseParsed.hostname}`, 400);
+  }
+
+  const path = `${parsed.pathname || '/'}${parsed.search || ''}${parsed.hash || ''}`;
+  return path.replace(/^\/+/, '');
+}
+
+/**
+ * AskEva Marketing template `donor_promotion` (or ASKEVA_PROMOTION_TEMPLATE):
+ *
+ * Header: IMAGE (dynamic)
+ * Body:
+ *   Dear {{1}},
+ *
+ *   {{2}}
+ * Button: Visit website → https://<trust-domain>/{{1}} (dynamic suffix)
+ */
+export async function sendAskEvaPromotion(params: {
+  phone: string;
+  donorName: string;
+  content: string;
+  imageUrl: string;
+  ctaSuffix?: string;
+  templateName?: string;
+}) {
+  const templateName =
+    params.templateName || env.askevaPromotionTemplate || 'donor_promotion';
+  const donorName = (params.donorName || 'Donor').slice(0, 60);
+  const content = (params.content || '').trim().slice(0, 1024);
+  const imageUrl = (params.imageUrl || '').trim();
+  const ctaSuffix = (params.ctaSuffix || '').slice(0, 200);
+
+  if (!imageUrl) throw new AppError('Promotion image URL is required', 400);
+  if (!content) throw new AppError('Promotion content is required', 400);
+
+  return postAskEva({
+    to: cleanWhatsAppPhone(params.phone),
+    type: 'template',
+    template: {
+      name: templateName,
+      language: {
+        policy: 'deterministic',
+        code: env.askevaTemplateLang,
+      },
+      components: [
+        {
+          type: 'header',
+          parameters: [
+            {
+              type: 'image',
+              image: { link: imageUrl },
+            },
+          ],
+        },
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: donorName },
+            { type: 'text', text: content },
+          ],
+        },
+        {
+          type: 'button',
+          sub_type: 'url',
+          index: '0',
+          parameters: [{ type: 'text', text: ctaSuffix }],
+        },
+      ],
+    },
+  });
+}
+
+async function sendWatiWhatsApp(phone: string, message: string, templateName: string) {
+  if (!env.watiApiEndpoint || !env.watiAccessToken) {
+    throw new AppError('WhatsApp service not configured', 500);
+  }
+  const cleanPhone = cleanWhatsAppPhone(phone);
+  const response = await fetch(
+    `${env.watiApiEndpoint}/api/v1/sendTemplateMessage?whatsappNumber=${cleanPhone}`,
+    {
+      method: 'POST',
+      headers: { Authorization: env.watiAccessToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        template_name: templateName,
+        broadcast_name: 'chellamuthu',
+        parameters: [{ name: 'message', value: message }],
+      }),
+    },
+  );
   if (!response.ok) {
     const err = await response.text();
     throw new AppError(`WhatsApp send failed: ${err}`, 500);
   }
-  return { success: true };
+  return { success: true, provider: 'wati' as const };
+}
+
+/**
+ * Send WhatsApp via AskEva (OTP) or legacy WATI.
+ * Thank-you PDFs use sendAskEvaThankYouLetter().
+ */
+export async function sendWhatsApp(phone: string, message: string, templateName = 'new_template') {
+  if (env.askevaToken && isAskEvaOtpTemplate(templateName)) {
+    const otp = extractOtpCode(message);
+    if (!otp) {
+      throw new AppError('AskEva OTP template requires a numeric OTP code in the message', 500);
+    }
+    return sendAskEvaOtp(phone, otp, env.askevaOtpTemplate || templateName);
+  }
+
+  if (env.askevaToken && !env.watiAccessToken) {
+    throw new AppError(
+      `AskEva template "${templateName}" is not configured for free-text send. Use the thank-you PDF flow or configure WATI fallback.`,
+      501,
+    );
+  }
+
+  return sendWatiWhatsApp(phone, message, templateName);
 }
 
 export async function listWatiTemplates() {

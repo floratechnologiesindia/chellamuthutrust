@@ -3,7 +3,7 @@ import { Home } from '../models/Core.js';
 import { User } from '../models/User.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { issueFoodSlotReceipt } from './receipt.service.js';
-import { sendDonorEmail, sendWhatsApp } from './integrations.service.js';
+import { sendDonorEmail, sendAskEvaThankYouLetter } from './integrations.service.js';
 import { generateReceiptHtml, generateReceiptEmailText } from '../utils/generateReceiptHtml.js';
 import { generateThanksLetterHtml } from '../utils/generateThanksLetterHtml.js';
 import { generateThanksLetterText } from '../utils/generateThanksLetterText.js';
@@ -11,6 +11,9 @@ import { Receipt } from '../models/Operations.js';
 import { notifyDonorReceiptReady, timeSlotLabel } from './donorNotification.service.js';
 import { normalizePaymentStatus } from './foodSlotPaymentNormalize.js';
 import { getDonorDisplayEmail } from '../utils/donorEmail.js';
+import { saveReceiptPdf } from '../utils/receiptPdf.js';
+import { env } from '../config/env.js';
+import { deliverFoodSlotThankYou } from './thankYouNote.service.js';
 
 const TIME_SLOT_LABELS: Record<string, string> = {
   MORNING: 'Breakfast',
@@ -44,7 +47,9 @@ export function isFoodReceiptThankYouEligible(slot: Pick<IFoodSlot, 'status' | '
 
   const mode = String(slot.payment_mode ?? '').toLowerCase();
   if (mode === 'cheque') {
-    return String(slot.cheque_status ?? '').toUpperCase() === 'REALIZED';
+    const cheque = String(slot.cheque_status ?? '').toUpperCase();
+    // CLEARED is set at booking for fully-paid cheques; REALIZED is post-clearance
+    return cheque === 'REALIZED' || cheque === 'CLEARED';
   }
 
   return true;
@@ -133,29 +138,22 @@ export async function deliverFoodReceiptThankYou(
   }
 
   const [donor, home] = await Promise.all([
-    User.findById(donorId).select('name email phone').lean(),
+    User.findById(donorId).select('name email phone title').lean(),
     Home.findById(slot.home_id).select('name').lean(),
   ]);
   if (!donor) throw new AppError('Donor not found', 404);
 
   const homeName = home?.name || 'our project';
   const meal = slotLabel(slot);
-  const description = buildDescription(slot, homeName);
-  const thanksData = {
-    donorName: donor.name || slot.donor_name || 'Donor',
-    amount: amountPaid,
-    paymentMode: normalizeMode(slot.payment_mode),
-    paymentDate: new Date().toISOString().slice(0, 10),
-    description,
-    homeName,
-  };
+  const donorName = donor.name || slot.donor_name || 'Donor';
+  const titleRaw = String((donor as { title?: string }).title || '').replace(/\./g, '').trim();
+  const salutationTitle =
+    titleRaw === 'Mr' || titleRaw === 'Mrs' || titleRaw === 'Ms' ? `${titleRaw}. ` : '';
 
   const invoice = {
     ...issued.receipt.invoice_data,
     receiptNumber: issued.receipt.receipt_number,
   };
-  const thanksHtml = generateThanksLetterHtml(thanksData);
-  const thanksText = generateThanksLetterText(thanksData);
   const receiptHtml = generateReceiptHtml(invoice);
   const receiptText = generateReceiptEmailText(invoice);
 
@@ -163,32 +161,53 @@ export async function deliverFoodReceiptThankYou(
   let whatsappSent = false;
   const donorEmail = getDonorDisplayEmail(donor.email);
 
+  const receiptPdf = await saveReceiptPdf({
+    receiptNumber: issued.receipt.receipt_number,
+    donorName,
+    amount: amountPaid,
+    paymentMode: normalizeMode(slot.payment_mode),
+    paymentDate: slot.date,
+    description: buildDescription(slot, homeName),
+    homeName,
+  });
+
   if (donorEmail && !donorEmail.endsWith('@walkin.local')) {
     try {
-      const subject = `Donation Receipt ${issued.receipt.receipt_number} & Thank You — MS Chellamuthu Trust`;
+      const subject = `Donation Receipt ${issued.receipt.receipt_number} — MS Chellamuthu Trust`;
       const html = `
-        <p>Dear ${thanksData.donorName},</p>
-        <p>Thank you for your generous food sponsorship. Please find your thank-you letter and official receipt below.</p>
-        ${thanksHtml}
-        <hr style="margin: 32px 0; border: none; border-top: 1px solid #ddd;" />
+        <p>Dear ${salutationTitle}${donorName},</p>
+        <p>Please find your official donation receipt below.</p>
         ${receiptHtml}
       `;
-      const text = `${thanksText}\n\n--- RECEIPT ---\n\n${receiptText}`;
-      await sendDonorEmail(donorEmail, subject, html, text);
+      await sendDonorEmail(donorEmail, subject, html, receiptText, [
+        { filename: receiptPdf.filename, content: receiptPdf.buffer, contentType: 'application/pdf' },
+      ]);
       emailSent = true;
     } catch (err) {
-      console.error('[food-receipt-thankyou] email failed:', err);
+      console.error('[food-receipt] email failed:', err);
     }
   }
 
-  if (donor.phone) {
+  if (donor.phone && env.askevaToken) {
     try {
-      const whatsappMessage = `${thanksText}\n\nReceipt No.: ${issued.receipt.receipt_number}\nYou can also view your receipt in the donor portal under My Donations.`;
-      await sendWhatsApp(donor.phone, whatsappMessage);
+      await sendAskEvaThankYouLetter({
+        phone: donor.phone,
+        donorName,
+        reference: issued.receipt.receipt_number,
+        pdfUrl: receiptPdf.publicUrl,
+        filename: receiptPdf.filename,
+      });
       whatsappSent = true;
     } catch (err) {
-      console.error('[food-receipt-thankyou] whatsapp failed:', err);
+      console.error('[food-receipt] whatsapp failed:', err);
     }
+  }
+
+  // Aggregated thank-you letter (one per donor/day)
+  try {
+    await deliverFoodSlotThankYou(slot);
+  } catch (err) {
+    console.error('[food-receipt] thank-you letter failed:', err);
   }
 
   await notifyDonorReceiptReady(donorId, {
@@ -201,11 +220,14 @@ export async function deliverFoodReceiptThankYou(
     await Receipt.findByIdAndUpdate(issued.receipt._id, { receipt_emailed_at: new Date() });
   }
 
-  slot.receipt_thankyou_sent_at = new Date().toISOString();
-  await slot.save();
+  // Mark all same-day slots for this donor so batch does not re-send
+  await FoodSlot.updateMany(
+    { donor_id: donorId, date: slot.date, status: { $in: ['BOOKED', 'PAID'] } },
+    { $set: { receipt_thankyou_sent_at: new Date().toISOString() } },
+  );
 
   return {
-    sent: emailSent || whatsappSent,
+    sent: true,
     emailSent,
     whatsappSent,
     referenceKey: issued.referenceKey,
@@ -218,13 +240,27 @@ export async function deliverFoodReceiptThankYouBatch(
   options?: { force?: boolean },
 ) {
   const ids = [...new Set(slotIds.filter(Boolean))];
+  const slots = await FoodSlot.find({ _id: { $in: ids } }).select('_id donor_id date').lean();
+  const seenDay = new Set<string>();
   const results = [];
-  for (const slotId of ids) {
+  for (const slot of slots) {
+    const dayKey = `${slot.donor_id || 'none'}:${slot.date}`;
+    if (seenDay.has(dayKey) && !options?.force) {
+      results.push({
+        slotId: slot._id,
+        sent: false,
+        skipped: 'same_day_batch',
+        emailSent: false,
+        whatsappSent: false,
+      });
+      continue;
+    }
+    seenDay.add(dayKey);
     try {
-      results.push({ slotId, ...(await deliverFoodReceiptThankYou(slotId, options)) });
+      results.push({ slotId: slot._id, ...(await deliverFoodReceiptThankYou(String(slot._id), options)) });
     } catch (err) {
       results.push({
-        slotId,
+        slotId: slot._id,
         sent: false,
         emailSent: false,
         whatsappSent: false,

@@ -30,16 +30,6 @@ interface CreateUserData {
   home_id?: string;
 }
 
-// Password generation utility
-const generatePassword = () => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%';
-  let password = '';
-  for (let i = 0; i < 12; i++) {
-    password += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return password;
-};
-
 export const useUsers = () => {
   return useQuery({
     queryKey: ['users'],
@@ -123,9 +113,11 @@ export const useResetPassword = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (userId: string) => {
-      const newPassword = generatePassword();
-      
+    mutationFn: async ({ userId, password }: { userId: string; password: string }) => {
+      if (!password || password.length < 8) {
+        throw new Error('Password must be at least 8 characters');
+      }
+
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       
       if (sessionError) {
@@ -140,7 +132,7 @@ export const useResetPassword = () => {
       }
 
       const response = await supabase.functions.invoke('reset-user-password', {
-        body: { userId, password: newPassword },
+        body: { userId, password },
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -156,7 +148,7 @@ export const useResetPassword = () => {
         throw new Error(response.data.error);
       }
 
-      return { ...response.data, password: newPassword };
+      return { ...response.data, password };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
@@ -175,6 +167,7 @@ export const useUpdateUser = () => {
         trust_id?: string | null; 
         phone?: string | null;
         name?: string;
+        email?: string;
       } 
     }) => {
       const { error } = await supabase
@@ -186,6 +179,31 @@ export const useUpdateUser = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
+    },
+  });
+};
+
+export const useDeleteStaff = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (userId: string) => {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw new Error('Failed to get session. Please log in again.');
+      const token = sessionData?.session?.access_token;
+      if (!token) throw new Error('Not authenticated.');
+
+      const response = await supabase.functions.invoke('delete-staff', {
+        body: { userId },
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.error) throw new Error(response.error.message || 'Failed to delete staff');
+      if (response.data?.error) throw new Error(response.data.error);
+      return response.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['project-assignments'] });
     },
   });
 };

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
@@ -21,10 +22,14 @@ import {
   XCircle,
   Clock,
   RefreshCw,
+  Camera,
+  Video,
 } from 'lucide-react';
 import { format } from 'date-fns';
-import { buildNeedApprovalUpdate } from '@/lib/needApprovalUtils';
+import { buildDonorVisibilityUpdate, isNeedVisibleToDonors } from '@/lib/needApprovalUtils';
 import { useNeed, useUpdateNeed } from '@/hooks/useNeeds';
+import { useSubmitNeedEventMedia } from '@/hooks/useNeedEventMedia';
+import { NeedEventMediaDialog } from '@/components/needs/NeedEventMediaDialog';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { SuperAdminNav } from '@/components/layout/SuperAdminNav';
@@ -35,6 +40,8 @@ const NeedDetail = () => {
   const { user } = useAuth();
   const { data: need, isLoading } = useNeed(needId || null);
   const updateNeed = useUpdateNeed();
+  const submitNeedEventMedia = useSubmitNeedEventMedia();
+  const [eventMediaOpen, setEventMediaOpen] = useState(false);
 
   const getStatusBadge = (status: string | null | undefined) => {
     switch (status) {
@@ -53,16 +60,14 @@ const NeedDetail = () => {
     }
   };
 
-  const getApprovalBadge = (approvalStatus: string | null | undefined) => {
-    switch (approvalStatus) {
-      case 'APPROVED':
-        return <Badge className="bg-green-500/20 text-green-600 border-green-500/30">Approved</Badge>;
-      case 'REJECTED':
-        return <Badge variant="destructive">Not Approved</Badge>;
-      case 'PENDING':
-      default:
-        return <Badge className="bg-amber-500/20 text-amber-600 border-amber-500/30">Pending</Badge>;
+  const getDonorVisibilityBadge = (
+    approvalStatus: string | null | undefined,
+    needStatus?: string | null,
+  ) => {
+    if (isNeedVisibleToDonors(approvalStatus, needStatus)) {
+      return <Badge className="bg-green-500/20 text-green-600 border-green-500/30">Shown to donors</Badge>;
     }
+    return <Badge className="bg-muted text-muted-foreground border-border">Hidden from donors</Badge>;
   };
 
   const formatCurrency = (amount: number | null | undefined) => {
@@ -90,29 +95,29 @@ const NeedDetail = () => {
     }
   };
 
-  const handleApprove = async () => {
+  const handleShowToDonors = async () => {
     if (!needId) return;
     try {
       await updateNeed.mutateAsync({
         id: needId,
-        ...buildNeedApprovalUpdate('APPROVED', { approvedBy: user?.name || user?.email }),
+        ...buildDonorVisibilityUpdate(true, { shownBy: user?.name || user?.email }),
       });
-      toast.success('Requirement approved');
+      toast.success('Requirement is now visible to donors');
     } catch (error) {
-      toast.error('Failed to approve requirement');
+      toast.error('Failed to show requirement to donors');
     }
   };
 
-  const handleReject = async () => {
+  const handleHideFromDonors = async () => {
     if (!needId) return;
     try {
       await updateNeed.mutateAsync({
         id: needId,
-        ...buildNeedApprovalUpdate('REJECTED'),
+        ...buildDonorVisibilityUpdate(false),
       });
-      toast.success('Requirement rejected');
+      toast.success('Requirement hidden from donors');
     } catch (error) {
-      toast.error('Failed to reject requirement');
+      toast.error('Failed to hide requirement from donors');
     }
   };
 
@@ -191,6 +196,14 @@ const NeedDetail = () => {
                 <Button onClick={handleMarkComplete}>
                   <CheckCircle2 className="h-4 w-4 mr-2" />
                   Mark Complete
+                </Button>
+              )}
+              {need.status === 'COMPLETED' && (
+                <Button variant="outline" onClick={() => setEventMediaOpen(true)}>
+                  <Camera className="h-4 w-4 mr-2" />
+                  {(need.completion_photos?.length || 0) > 0 || (need.completion_videos?.length || 0) > 0
+                    ? 'Update Event Photos'
+                    : 'Upload Event Photos'}
                 </Button>
               )}
             </div>
@@ -403,36 +416,43 @@ const NeedDetail = () => {
 
           {/* Sidebar */}
           <div className="space-y-6">
-            {/* Approval Status */}
+            {/* Donor visibility */}
             <Card>
               <CardHeader>
                 <CardTitle className="text-base flex items-center justify-between">
-                  Approval Status
-                  {getApprovalBadge(needData.approval_status)}
+                  Donor visibility
+                  {getDonorVisibilityBadge(needData.approval_status, need.status)}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                {needData.approval_notes && (
-                  <div>
-                    <p className="text-sm text-muted-foreground mb-1">Notes</p>
-                    <p className="text-sm">{needData.approval_notes}</p>
-                  </div>
-                )}
-                {needData.approved_at && (
+                <p className="text-sm text-muted-foreground">
+                  Hidden by default. Show this requirement only when it is ready for donors on Campaigns.
+                  Completed and cancelled requirements stay hidden from donors.
+                </p>
+                {needData.approved_at && isNeedVisibleToDonors(needData.approval_status, need.status) && (
                   <div className="text-sm text-muted-foreground">
-                    {needData.approval_status === 'APPROVED' ? 'Approved' : 'Updated'} on {format(new Date(needData.approved_at), 'PPp')}
+                    Shown on {format(new Date(needData.approved_at), 'PPp')}
+                    {needData.approved_by ? ` by ${needData.approved_by}` : ''}
                   </div>
                 )}
-                {(user?.role === 'super_admin' || user?.role === 'admin') && needData.approval_status !== 'APPROVED' && needData.approval_status !== 'REJECTED' && (
+                {(user?.role === 'super_admin' || user?.role === 'admin') && (
                   <div className="flex gap-2 pt-2">
-                    <Button size="sm" onClick={handleApprove} className="flex-1">
-                      <CheckCircle2 className="h-4 w-4 mr-1" />
-                      Approve
-                    </Button>
-                    <Button size="sm" variant="destructive" onClick={handleReject} className="flex-1">
-                      <XCircle className="h-4 w-4 mr-1" />
-                      Reject
-                    </Button>
+                    {!isNeedVisibleToDonors(needData.approval_status, need.status) ? (
+                      <Button
+                        size="sm"
+                        onClick={handleShowToDonors}
+                        className="flex-1"
+                        disabled={need.status === 'COMPLETED' || need.status === 'CANCELLED'}
+                      >
+                        <CheckCircle2 className="h-4 w-4 mr-1" />
+                        Show to donors
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="outline" onClick={handleHideFromDonors} className="flex-1">
+                        <XCircle className="h-4 w-4 mr-1" />
+                        Hide from donors
+                      </Button>
+                    )}
                   </div>
                 )}
               </CardContent>
@@ -557,9 +577,74 @@ const NeedDetail = () => {
                 </CardContent>
               </Card>
             )}
+
+            {need.status === 'COMPLETED' &&
+              ((need.completion_photos?.length || 0) > 0 ||
+                Boolean(need.media_link) ||
+                (need.completion_videos?.length || 0) > 0) && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">
+                    Event media for donors
+                    {need.event_media_status ? ` (${need.event_media_status})` : ''}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {(need.completion_photos?.length || 0) > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {need.completion_photos!.map((url) => (
+                        <a key={url} href={url} target="_blank" rel="noreferrer" className="h-16 w-16 rounded-md overflow-hidden border">
+                          <img src={url} alt="" className="h-full w-full object-cover" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {need.media_link && (
+                    <a
+                      href={need.media_link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-2 text-sm text-primary hover:underline break-all"
+                    >
+                      <Video className="h-4 w-4 shrink-0" />
+                      {need.media_link}
+                    </a>
+                  )}
+                  {(need.completion_videos?.length || 0) > 0 && (
+                    <div className="space-y-1">
+                      {need.completion_videos!.map((url, i) => (
+                        <a key={url} href={url} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-sm text-primary hover:underline">
+                          <Video className="h-4 w-4" />
+                          Video {i + 1}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {need.completion_notes && (
+                    <p className="text-sm text-muted-foreground">{need.completion_notes}</p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
           </div>
         </div>
       </div>
+
+      {need && (
+        <NeedEventMediaDialog
+          open={eventMediaOpen}
+          onOpenChange={setEventMediaOpen}
+          need={need}
+          onSubmit={async ({ notes, photoUrls, mediaLink }) => {
+            await submitNeedEventMedia.mutateAsync({
+              needId: need.id,
+              photos: photoUrls,
+              mediaLink,
+              notes,
+            });
+          }}
+        />
+      )}
     </MainLayout>
   );
 };

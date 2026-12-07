@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { 
-  Building2, 
   Users, 
   Home, 
   Heart, 
@@ -25,7 +24,7 @@ import UpcomingDonationOpportunities from '@/components/dashboard/UpcomingDonati
 import { SuperAdminNav } from '@/components/layout/SuperAdminNav';
 import { 
   usePlatformStats, 
-  useRecentTrustsWithStats, 
+  useRecentProjectsWithStats, 
   useRecentNeedsWithHomes 
 } from '@/hooks/useDashboardAnalytics';
 
@@ -33,7 +32,7 @@ const SuperAdminDashboard = () => {
   const navigate = useNavigate();
   
   const { data: stats, isLoading: loadingStats } = usePlatformStats();
-  const { data: recentTrusts, isLoading: loadingTrusts } = useRecentTrustsWithStats();
+  const { data: recentProjects, isLoading: loadingProjects } = useRecentProjectsWithStats();
   const { data: recentNeeds, isLoading: loadingNeeds } = useRecentNeedsWithHomes();
 
   return (
@@ -46,7 +45,7 @@ const SuperAdminDashboard = () => {
         <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8">
           <div>
             <h1 className="text-3xl font-bold text-foreground">Super Admin Dashboard</h1>
-            <p className="text-muted-foreground mt-1">Platform-wide overview and analytics</p>
+            <p className="text-muted-foreground mt-1">Organisation overview and analytics</p>
           </div>
           <div className="flex gap-3 mt-4 md:mt-0">
             <Button onClick={() => navigate('/super-admin/projects/new')}>
@@ -78,14 +77,14 @@ const SuperAdminDashboard = () => {
             <CardContent className="p-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-muted-foreground">Total Trusts</p>
+                  <p className="text-sm text-muted-foreground">Total Donors</p>
                   {loadingStats ? (
                     <Skeleton className="h-8 w-16 mt-1" />
                   ) : (
-                    <p className="text-2xl font-bold text-foreground">{stats?.totalTrusts || 0}</p>
+                    <p className="text-2xl font-bold text-foreground">{stats?.totalDonors || 0}</p>
                   )}
                 </div>
-                <Building2 className="h-8 w-8 text-secondary-foreground" />
+                <Heart className="h-8 w-8 text-secondary-foreground" />
               </div>
             </CardContent>
           </Card>
@@ -213,39 +212,41 @@ const SuperAdminDashboard = () => {
               </Button>
             </CardHeader>
             <CardContent>
-              {loadingTrusts ? (
+              {loadingProjects ? (
                 <div className="space-y-4">
                   {[1, 2, 3].map((i) => (
                     <Skeleton key={i} className="h-20 w-full" />
                   ))}
                 </div>
-              ) : recentTrusts && recentTrusts.length > 0 ? (
+              ) : recentProjects && recentProjects.length > 0 ? (
                 <div className="space-y-4">
-                  {recentTrusts.map((trust) => (
+                  {recentProjects.map((project) => (
                     <div 
-                      key={trust.id} 
+                      key={project.id} 
                       className="flex items-center justify-between p-4 rounded-lg bg-muted/50 hover:bg-muted cursor-pointer transition-colors"
-                      onClick={() => navigate(`/super-admin/trusts/${trust.id}/edit`)}
+                      onClick={() => navigate(`/super-admin/projects/${project.id}`)}
                     >
                       <div className="flex items-center gap-4">
                         <div className="h-12 w-12 rounded-lg overflow-hidden bg-primary/10">
-                          {trust.image_url ? (
-                            <img src={trust.image_url} alt={trust.name} className="h-full w-full object-cover" />
+                          {project.image_url ? (
+                            <img src={project.image_url} alt={project.name} className="h-full w-full object-cover" />
                           ) : (
                             <div className="h-full w-full flex items-center justify-center">
-                              <Building2 className="h-6 w-6 text-primary" />
+                              <Home className="h-6 w-6 text-primary" />
                             </div>
                           )}
                         </div>
                         <div>
-                          <h3 className="font-semibold text-foreground">{trust.name}</h3>
-                          <p className="text-sm text-muted-foreground">{trust.city}, {trust.state}</p>
+                          <h3 className="font-semibold text-foreground">{project.name}</h3>
+                          <p className="text-sm text-muted-foreground">
+                            {[project.city, project.state].filter(Boolean).join(', ') || 'Project'}
+                          </p>
                         </div>
                       </div>
                       <div className="flex items-center gap-4">
                         <div className="text-right">
-                          <p className="font-semibold text-foreground">{trust.homesCount} Projects</p>
-                          <p className="text-sm text-muted-foreground">{trust.openNeedsCount} open needs</p>
+                          <p className="font-semibold text-foreground">{project.openNeedsCount} open needs</p>
+                          <p className="text-sm text-muted-foreground">View project</p>
                         </div>
                         <ArrowRight className="h-4 w-4 text-muted-foreground" />
                       </div>
@@ -359,7 +360,7 @@ const SuperAdminDashboard = () => {
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="flex items-center gap-2">
               <Heart className="h-5 w-5" />
-              Recent Needs Across Platform
+              Recent Needs
             </CardTitle>
             <Button variant="ghost" size="sm" onClick={() => navigate('/admin/needs')}>
               View All <ArrowRight className="h-4 w-4 ml-1" />

@@ -1,15 +1,19 @@
 import crypto from 'crypto';
 import { env } from '../config/env.js';
-import { Donation, DonationPayment } from '../models/Operations.js';
+import { Donation, DonationPayment, Notification, Task } from '../models/Operations.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { completeFoodSlotPayment } from './payment.service.js';
+import { applyDonorFoodSlotPayment } from './foodSlot.service.js';
+import { FoodSlot } from '../models/Finance.js';
 import { Home } from '../models/Core.js';
 import { Need } from '../models/Operations.js';
+import { User } from '../models/User.js';
 import {
   notifyDonorNeedSponsored,
   notifyDonorRecurringReceived,
   deliverReceiptNotification,
   checkAndNotifyMilestones,
+  notifyDonorPaymentFailed,
 } from './donorNotification.service.js';
 import { issueDonationPaymentReceipt } from './receipt.service.js';
 
@@ -35,6 +39,7 @@ export interface RazorpayOrderNotes {
   sponsor_for?: string;
   donate_on_behalf_of?: string;
   include_refreshment?: string;
+  food_cart_id?: string;
 }
 
 function noteValue(notes: Record<string, unknown> | undefined, key: string): string {
@@ -100,6 +105,7 @@ export async function createRazorpayOrder(
         sponsor_for: (notes.sponsor_for || '').slice(0, 100),
         donate_on_behalf_of: (notes.donate_on_behalf_of || '').slice(0, 100),
         include_refreshment: notes.include_refreshment ? 'true' : '',
+        food_cart_id: notes.food_cart_id || '',
       },
     }),
   });
@@ -138,6 +144,82 @@ async function isPaymentAlreadyProcessed(paymentId: string): Promise<boolean> {
   return Boolean(existing);
 }
 
+async function notifySuperAdmins(params: {
+  type: string;
+  title: string;
+  message: string;
+  dedupeKey?: string;
+}) {
+  const admins = await User.find({ role: 'super_admin', status: 'active' }).select('_id').lean();
+  for (const admin of admins) {
+    if (params.dedupeKey) {
+      const existing = await Notification.findOne({
+        user_id: admin._id,
+        dedupe_key: params.dedupeKey,
+      }).lean();
+      if (existing) continue;
+    }
+    await Notification.create({
+      user_id: admin._id,
+      type: params.type,
+      title: params.title,
+      message: params.message,
+      is_read: false,
+      dedupe_key: params.dedupeKey,
+    });
+  }
+}
+
+/** Apply a captured online payment to all food slots linked to a donation. */
+async function syncFoodSlotsForDonationPayment(
+  donationId: string,
+  amountRupees: number,
+  donorId?: string,
+) {
+  const slots = await FoodSlot.find({
+    donation_id: donationId,
+    status: { $in: ['BOOKED', 'PAID'] },
+  });
+  if (!slots.length) return { updated: 0 };
+
+  let remaining = amountRupees;
+  let updated = 0;
+  for (const slot of slots) {
+    if (remaining <= 0) break;
+    const payDonorId = donorId || slot.donor_id;
+    if (!payDonorId) continue;
+    const total = slot.amount ?? 0;
+    const paid = slot.amount_paid ?? 0;
+    const due = Math.max(0, total - paid);
+    if (due <= 0) continue;
+    const apply = Math.min(remaining, due);
+    await applyDonorFoodSlotPayment(slot, payDonorId, apply);
+    remaining -= apply;
+    updated += 1;
+  }
+
+  // Complete open collect-payment tasks for this donor/home when all linked slots are fully paid
+  const stillDue = await FoodSlot.countDocuments({
+    donation_id: donationId,
+    payment_status: { $in: ['FULLY_PENDING', 'PARTIALLY_PAID', 'YET_TO_PAY'] },
+  });
+  if (stillDue === 0) {
+    const donorIds = [...new Set(slots.map((s) => s.donor_id).filter(Boolean))];
+    if (donorIds.length) {
+      await Task.updateMany(
+        {
+          related_donor_id: { $in: donorIds },
+          status: { $in: ['OPEN', 'IN_PROGRESS'] },
+          title: { $regex: /^Collect food payment/i },
+        },
+        { $set: { status: 'COMPLETED', completed_at: new Date().toISOString() } },
+      );
+    }
+  }
+
+  return { updated };
+}
+
 /** Fulfill donation or food-slot booking after Razorpay confirms payment. */
 export async function fulfillRazorpayCapturedPayment(params: {
   paymentId: string;
@@ -171,6 +253,7 @@ export async function fulfillRazorpayCapturedPayment(params: {
   const sponsorFor = noteValue(notes, 'sponsor_for') || undefined;
   const donateOnBehalfOf = noteValue(notes, 'donate_on_behalf_of') || undefined;
   const includeRefreshment = noteValue(notes, 'include_refreshment') === 'true';
+  const foodCartId = noteValue(notes, 'food_cart_id') || undefined;
   const amountRupees = amountPaise / 100;
   const payDate = new Date().toISOString().split('T')[0];
 
@@ -193,6 +276,15 @@ export async function fulfillRazorpayCapturedPayment(params: {
         donation: donation.toObject() as typeof donation,
         payment: payment.toObject() as typeof payment,
       });
+      try {
+        const { deliverDonationPaymentThankYou } = await import('./thankYouNote.service.js');
+        await deliverDonationPaymentThankYou(
+          donation.toObject() as typeof donation,
+          payment.toObject() as typeof payment,
+        );
+      } catch (err) {
+        console.error('[razorpay-donation] thank-you letter failed:', err);
+      }
       const home = await Home.findById(donation.home_id).select('name').lean();
       const homeName = home?.name || 'the home';
       if (donation.need_id) {
@@ -224,6 +316,41 @@ export async function fulfillRazorpayCapturedPayment(params: {
         });
       }
     }
+
+    // Critical: /pay?donationId=… only had donation_id notes — sync linked food slots
+    const slotSync = await syncFoodSlotsForDonationPayment(donationId, amountRupees, donorId);
+    await notifySuperAdmins({
+      type: 'payment_successful',
+      title: 'Food payment received',
+      message: `₹${Math.round(amountRupees).toLocaleString('en-IN')} received for donation ${donationId}${slotSync.updated ? ` (${slotSync.updated} food slot(s) updated)` : ''}.`,
+      dedupeKey: `sa_payment_ok:${paymentId}`,
+    });
+  }
+
+  if (foodCartId && donorId) {
+    const { completeFoodSlotCartPayment } = await import('./payment.service.js');
+    const result = await completeFoodSlotCartPayment(donorId, foodCartId, {
+      occasion_type: occasionType,
+      occasion_note: occasionNote,
+      recurring_frequency: recurringFrequency,
+      donation_for: donationFor,
+      event_date: eventDate,
+      reason,
+      sponsor_for: sponsorFor,
+      donate_on_behalf_of: donateOnBehalfOf,
+    });
+    await notifySuperAdmins({
+      type: 'payment_successful',
+      title: 'Food payment received',
+      message: `₹${Math.round(amountRupees).toLocaleString('en-IN')} received for ${result.booked || 0} food sponsorship slot(s).`,
+      dedupeKey: `sa_payment_ok:${paymentId}`,
+    });
+    return {
+      payment_id: paymentId,
+      order_id: orderId,
+      ...result,
+      success: true,
+    };
   }
 
   const isFoodSlot =
@@ -249,6 +376,12 @@ export async function fulfillRazorpayCapturedPayment(params: {
       sponsor_for: sponsorFor,
       donate_on_behalf_of: donateOnBehalfOf,
       include_refreshment: includeRefreshment,
+    });
+    await notifySuperAdmins({
+      type: 'payment_successful',
+      title: 'Food payment received',
+      message: `₹${Math.round(amountRupees).toLocaleString('en-IN')} received for food sponsorship (${date || ''} ${timeSlot || ''}).`,
+      dedupeKey: `sa_payment_ok:${paymentId}`,
     });
     return {
       payment_id: paymentId,
@@ -289,6 +422,7 @@ export async function verifyRazorpayPayment(
     sponsor_for?: string;
     donate_on_behalf_of?: string;
     include_refreshment?: string;
+    food_cart_id?: string;
   },
   donorId?: string,
 ) {
@@ -310,7 +444,13 @@ export async function verifyRazorpayPayment(
       trust_id: data.trust_id || '',
       date: data.date || '',
       time_slot: data.time_slot || '',
-      purpose: data.home_id ? 'food_slot' : data.donation_id ? 'donation' : '',
+      purpose: data.food_cart_id
+        ? 'food_slot'
+        : data.home_id
+          ? 'food_slot'
+          : data.donation_id
+            ? 'donation'
+            : '',
       occasion_type: data.occasion_type || '',
       occasion_note: data.occasion_note || '',
       recurring_frequency: data.recurring_frequency || '',
@@ -322,6 +462,7 @@ export async function verifyRazorpayPayment(
       sponsor_for: data.sponsor_for || '',
       donate_on_behalf_of: data.donate_on_behalf_of || '',
       include_refreshment: data.include_refreshment || '',
+      food_cart_id: data.food_cart_id || '',
     },
     donorIdFallback: donorId,
   });
@@ -338,6 +479,71 @@ interface RazorpayWebhookPayload {
 export async function handleRazorpayWebhook(rawBody: Buffer) {
   const body = JSON.parse(rawBody.toString('utf8')) as RazorpayWebhookPayload;
   const event = body.event || '';
+
+  if (event === 'payment.failed') {
+    const paymentEntity = body.payload?.payment?.entity;
+    if (!paymentEntity) {
+      return { received: true, event, handled: false, reason: 'no_payment_entity' };
+    }
+    const paymentId = noteValue(paymentEntity, 'id');
+    const orderId = noteValue(paymentEntity, 'order_id');
+    const amountPaise = Number(paymentEntity.amount ?? 0);
+    const amountRupees = amountPaise / 100;
+    let notes: Record<string, unknown> = (paymentEntity.notes as Record<string, unknown>) || {};
+    if (
+      !noteValue(notes, 'donor_id') &&
+      !noteValue(notes, 'donation_id') &&
+      orderId
+    ) {
+      try {
+        const order = await fetchRazorpayOrder(orderId);
+        notes = order.notes || {};
+      } catch {
+        /* ignore */
+      }
+    }
+    const donorId = noteValue(notes, 'donor_id');
+    const donationId = noteValue(notes, 'donation_id');
+    const errorDesc =
+      noteValue(paymentEntity, 'error_description') ||
+      noteValue(paymentEntity, 'error_reason') ||
+      'Payment failed';
+
+    if (donationId) {
+      await DonationPayment.create({
+        donation_id: donationId,
+        amount: 0,
+        payment_date: new Date().toISOString().split('T')[0],
+        payment_reference: paymentId || `FAILED-${Date.now()}`,
+        notes: `FAILED: ${errorDesc}`,
+      });
+      const slots = await FoodSlot.find({ donation_id: donationId });
+      for (const slot of slots) {
+        const prev = slot.note || '';
+        slot.note = `${prev ? `${prev}\n` : ''}Payment failed ${new Date().toISOString()}: ${errorDesc}`.slice(
+          0,
+          2000,
+        );
+        await slot.save();
+      }
+    }
+
+    if (donorId) {
+      await notifyDonorPaymentFailed(donorId, {
+        description: donationId ? `donation ${donationId}` : 'food sponsorship',
+        amount: amountRupees || undefined,
+      });
+    }
+
+    await notifySuperAdmins({
+      type: 'payment_failed',
+      title: 'Payment failed',
+      message: `₹${Math.round(amountRupees).toLocaleString('en-IN')} payment failed${donationId ? ` (donation ${donationId})` : ''}: ${errorDesc}`,
+      dedupeKey: paymentId ? `sa_payment_fail:${paymentId}` : undefined,
+    });
+
+    return { received: true, event, handled: true, payment_id: paymentId };
+  }
 
   if (event !== 'payment.captured' && event !== 'order.paid') {
     return { received: true, event, handled: false };

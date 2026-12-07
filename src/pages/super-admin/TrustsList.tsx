@@ -107,30 +107,21 @@ const TrustsList = () => {
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8">
           <div>
-            <h1 className="text-3xl font-bold text-foreground">Trust Management</h1>
-            <p className="text-muted-foreground mt-1">Manage all trusts on the platform</p>
+            <h1 className="text-3xl font-bold text-foreground">Organisation</h1>
+            <p className="text-muted-foreground mt-1">
+              Foundation profile for M.S. Chellamuthu Trust &amp; Research Foundation
+            </p>
           </div>
-          <Button onClick={() => navigate('/super-admin/trusts/new')} className="mt-4 md:mt-0">
-            <Plus className="h-4 w-4 mr-2" />
-            Add Trust
-          </Button>
+          {trusts.length === 0 && (
+            <Button onClick={() => navigate('/super-admin/trusts/new')} className="mt-4 md:mt-0">
+              <Plus className="h-4 w-4 mr-2" />
+              Set up organisation
+            </Button>
+          )}
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Total Trusts</p>
-                  {isLoading ? <Skeleton className="h-8 w-8" /> : (
-                    <p className="text-2xl font-bold text-foreground">{trusts.length}</p>
-                  )}
-                </div>
-                <Building2 className="h-8 w-8 text-primary" />
-              </div>
-            </CardContent>
-          </Card>
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
           <Card>
             <CardContent className="p-4">
               <div className="flex items-center justify-between">
@@ -172,13 +163,14 @@ const TrustsList = () => {
           </Card>
         </div>
 
-        {/* Search */}
+        {/* Search — only useful if multiple orgs exist historically */}
+        {trusts.length > 1 && (
         <Card className="mb-6">
           <CardContent className="p-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search trusts by name or city..."
+                placeholder="Search by name or city..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10"
@@ -186,11 +178,14 @@ const TrustsList = () => {
             </div>
           </CardContent>
         </Card>
+        )}
 
-        {/* Trusts Table */}
+        {/* Organisation profile */}
         <Card>
           <CardHeader>
-            <CardTitle>All Trusts ({filteredTrusts.length})</CardTitle>
+            <CardTitle>
+              {trusts.length <= 1 ? 'Organisation profile' : `Organisations (${filteredTrusts.length})`}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {isLoading ? (
@@ -201,7 +196,7 @@ const TrustsList = () => {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Trust</TableHead>
+                    <TableHead>Organisation</TableHead>
                     <TableHead>Location</TableHead>
                     <TableHead>Registration</TableHead>
                     <TableHead>Projects</TableHead>
@@ -265,6 +260,7 @@ const TrustsList = () => {
                             >
                               <Edit className="h-4 w-4" />
                             </Button>
+                            {trusts.length > 1 && (
                             <Button 
                               variant="ghost" 
                               size="sm"
@@ -273,6 +269,7 @@ const TrustsList = () => {
                             >
                               <Trash2 className="h-4 w-4" />
                             </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -281,7 +278,7 @@ const TrustsList = () => {
                   {filteredTrusts.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                        No trusts found matching your search
+                        No organisation profile found
                       </TableCell>
                     </TableRow>
                   )}

@@ -13,6 +13,171 @@ interface ParsedRow {
   reference_number: string;
   narration: string;
   payment_mode: string;
+  branch_code?: string;
+}
+
+const HEADER_ALIASES = {
+  date: ['value date', 'transaction date', 'txn date', 'tran date', 'date'],
+  credit: ['credit', 'credit amount', 'cr amount', 'deposit'],
+  amountFallback: ['amount', 'cr'],
+  ref: ['ref no', 'cheque no', 'reference', 'ref', 'utr', 'transaction id', 'txn id'],
+  description: ['description', 'narration', 'particulars', 'remarks', 'detail'],
+  branch: ['branch code', 'branch co', 'branch'],
+  mode: ['mode', 'payment mode', 'type', 'channel'],
+};
+
+function cellText(value: unknown): string {
+  if (value == null) return '';
+  return String(value).replace(/\u00a0/g, ' ').trim();
+}
+
+function normalizeHeader(value: unknown): string {
+  return cellText(value).toLowerCase().replace(/\s+/g, ' ');
+}
+
+function findHeaderIndex(headers: string[], patterns: string[]): number {
+  return headers.findIndex((h) => patterns.some((p) => h.includes(p)));
+}
+
+function isHeaderRow(cells: unknown[]): boolean {
+  const joined = cells.map(normalizeHeader).join(' | ');
+  const hasValueDate = HEADER_ALIASES.date.some((p) => joined.includes(p));
+  const hasCredit =
+    HEADER_ALIASES.credit.some((p) => joined.includes(p)) ||
+    HEADER_ALIASES.amountFallback.some((p) => joined.includes(p));
+  return hasValueDate && hasCredit;
+}
+
+/** Convert Excel serial / DD-MM-YYYY / DD-Mon-YY into YYYY-MM-DD. */
+function normalizeDate(value: unknown): string {
+  if (value == null || value === '') return '';
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const d = XLSX.SSF.parse_date_code(value);
+    if (!d) return '';
+    return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+  }
+
+  const raw = cellText(value);
+  if (!raw) return '';
+
+  const dmy = raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+  if (dmy) {
+    const year = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+    return `${year}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+
+  const mon = raw.match(/^(\d{1,2})[\/\-]([A-Za-z]{3})[\/\-](\d{2,4})$/);
+  if (mon) {
+    const months: Record<string, string> = {
+      jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+      jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+    };
+    const mm = months[mon[2].toLowerCase()];
+    if (mm) {
+      const year = mon[3].length === 2 ? `20${mon[3]}` : mon[3];
+      return `${year}-${mm}-${mon[1].padStart(2, '0')}`;
+    }
+  }
+
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+
+  return raw;
+}
+
+function parseAmount(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  const cleaned = cellText(value).replace(/,/g, '').replace(/₹/g, '').trim();
+  if (!cleaned) return 0;
+  const n = parseFloat(cleaned);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function inferMode(description: string, explicit?: string) {
+  if (explicit && explicit.trim()) return explicit.trim();
+  const d = description.toUpperCase();
+  if (d.includes('UPI')) return 'UPI';
+  if (d.includes('IMPS')) return 'IMPS';
+  if (d.includes('NEFT')) return 'NEFT';
+  if (d.includes('RTGS')) return 'RTGS';
+  if (d.includes('CASH')) return 'CASH';
+  return 'NEFT';
+}
+
+/**
+ * Read worksheet as rows, skip bank preamble (Account Number / Account Name / dates),
+ * and locate the Value Date + Credit header row.
+ */
+function parseBankStatementSheet(ws: XLSX.WorkSheet): ParsedRow[] {
+  const matrix = XLSX.utils.sheet_to_json<(string | number | null)[]>(ws, {
+    header: 1,
+    defval: '',
+    raw: true,
+  });
+
+  if (!matrix.length) {
+    throw new Error('No data found in file');
+  }
+
+  let headerRowIndex = matrix.findIndex((row) => isHeaderRow(row || []));
+  if (headerRowIndex < 0) {
+    // Fallback: first row that mentions Value Date
+    headerRowIndex = matrix.findIndex((row) =>
+      (row || []).some((c) => normalizeHeader(c).includes('value date')),
+    );
+  }
+
+  if (headerRowIndex < 0) {
+    const preview = matrix
+      .slice(0, 5)
+      .map((r) => (r || []).map(cellText).filter(Boolean).join(' | '))
+      .filter(Boolean)
+      .join(' · ');
+    throw new Error(
+      `Could not find Value Date / Credit header row. File starts with: ${preview || '(empty)'}`,
+    );
+  }
+
+  const headerCells = (matrix[headerRowIndex] || []).map(normalizeHeader);
+  const dateIdx = findHeaderIndex(headerCells, HEADER_ALIASES.date);
+  let creditIdx = findHeaderIndex(headerCells, HEADER_ALIASES.credit);
+  if (creditIdx < 0) creditIdx = findHeaderIndex(headerCells, HEADER_ALIASES.amountFallback);
+  const refIdx = findHeaderIndex(headerCells, HEADER_ALIASES.ref);
+  const descIdx = findHeaderIndex(headerCells, HEADER_ALIASES.description);
+  const branchIdx = findHeaderIndex(headerCells, HEADER_ALIASES.branch);
+  const modeIdx = findHeaderIndex(headerCells, HEADER_ALIASES.mode);
+
+  if (dateIdx < 0 || creditIdx < 0) {
+    throw new Error(
+      `Header found but missing required columns. Need Value Date and Credit. Saw: ${headerCells.filter(Boolean).join(', ')}`,
+    );
+  }
+
+  const parsed: ParsedRow[] = [];
+  for (let i = headerRowIndex + 1; i < matrix.length; i++) {
+    const row = matrix[i] || [];
+    const amount = parseAmount(row[creditIdx]);
+    if (!(amount > 0)) continue;
+
+    const transaction_date = normalizeDate(row[dateIdx]);
+    if (!transaction_date) continue;
+
+    const narration = cellText(descIdx >= 0 ? row[descIdx] : '');
+    const reference_number = cellText(refIdx >= 0 ? row[refIdx] : '');
+    const branch_code = cellText(branchIdx >= 0 ? row[branchIdx] : '');
+    const modeRaw = cellText(modeIdx >= 0 ? row[modeIdx] : '');
+
+    parsed.push({
+      transaction_date,
+      amount,
+      reference_number,
+      narration,
+      payment_mode: inferMode(narration, modeRaw),
+      branch_code: branch_code || undefined,
+    });
+  }
+
+  return parsed;
 }
 
 export const BankStatementUpload = () => {
@@ -22,16 +187,53 @@ export const BankStatementUpload = () => {
   const bulkMutation = useBulkImportTransactions();
 
   const handleDownloadTemplate = () => {
-    const sampleData = [
-      { Date: '2026-03-01', Amount: 25000, Reference: 'NEFT/CR/123456789', Narration: 'Donation from Ramesh Kumar', Mode: 'NEFT' },
-      { Date: '2026-03-02', Amount: 5000, Reference: 'UPI/987654321', Narration: 'UPI payment Suresh M', Mode: 'UPI' },
-      { Date: '2026-03-03', Amount: 100000, Reference: 'RTGS/2026030300112', Narration: 'CSR contribution ABC Corp', Mode: 'RTGS' },
+    // Match bank export shape: metadata preamble, then Value Date table
+    const aoa: (string | number)[][] = [
+      ['Account Number', '00000011194450660'],
+      ['Account Name', 'M S CHELLAMUTHU TRUST'],
+      ['Start Date', '28-Sep-26'],
+      ['End Date', '03-Oct-26'],
+      [],
+      ['Value Date', 'Description', 'Ref No./Cheque No.', 'Branch Code', 'Credit'],
+      [
+        '28-09-2026',
+        'BY TRANSFER-UPI/CR/627121871618/Mr R JEY/IDIB/jeyabalajij/UPI',
+        'TRANSFER FROM 4897732162091',
+        '1479',
+        25200,
+      ],
+      [
+        '29-09-2026',
+        'BY TRANSFER-NEFT*HDFC0000001*N273262796875938*THE IRISH CAFE*',
+        'TRANSFER FROM 99509044300',
+        '4430',
+        1600,
+      ],
+      [
+        '29-09-2026',
+        'BY TRANSFER-IMPS/P2A/N27262209157308/Mrs. SARASWATHI K/UTIB/',
+        'TRANSFER FROM 509062209157',
+        '1',
+        15000,
+      ],
+      [
+        '01-10-2026',
+        'CASH DEPOSIT-CASH DEPOSIT SELF',
+        '/',
+        '10412',
+        1000,
+      ],
     ];
-    const ws = XLSX.utils.json_to_sheet(sampleData);
-    ws['!cols'] = [{ wch: 12 }, { wch: 10 }, { wch: 22 }, { wch: 35 }, { wch: 8 }];
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{ wch: 14 }, { wch: 70 }, { wch: 30 }, { wch: 12 }, { wch: 10 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Bank Statement');
     XLSX.writeFile(wb, 'bank_statement_template.xlsx');
+    toast({
+      title: 'Template downloaded',
+      description: 'Matches bank format: Account details + Value Date / Credit columns.',
+    });
   };
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -43,62 +245,28 @@ export const BankStatementUpload = () => {
       try {
         const wb = XLSX.read(evt.target?.result, { type: 'binary' });
         const ws = wb.Sheets[wb.SheetNames[0]];
-        const data = XLSX.utils.sheet_to_json<any>(ws);
-
-        if (data.length === 0) {
-          toast({ title: 'No data found in file', variant: 'destructive' });
-          return;
-        }
-
-        // Build flexible column mapping from first row keys
-        const firstRowKeys = Object.keys(data[0]);
-        const findCol = (patterns: string[]) => 
-          firstRowKeys.find(k => patterns.some(p => k.toLowerCase().includes(p))) || '';
-
-        const dateCol = findCol(['date', 'transaction date', 'txn date', 'value date']);
-        const amountCol = findCol(['amount', 'credit', 'deposit', 'cr']);
-        const refCol = findCol(['reference', 'ref', 'utr', 'transaction id', 'txn id']);
-        const narrCol = findCol(['narration', 'description', 'particulars', 'remarks', 'detail']);
-        const modeCol = findCol(['mode', 'payment mode', 'type', 'channel']);
-
-        if (!dateCol && !amountCol) {
-          toast({ title: 'Could not detect columns', description: `Found columns: ${firstRowKeys.join(', ')}. Need at least Date and Amount columns.`, variant: 'destructive' });
-          return;
-        }
-
-        const parsed: ParsedRow[] = data
-          .filter((r: any) => {
-            const amt = parseFloat(r[amountCol] || '0');
-            return amt > 0;
-          })
-          .map((r: any) => {
-            let dateVal = r[dateCol] || '';
-            if (typeof dateVal === 'number') {
-              const d = XLSX.SSF.parse_date_code(dateVal);
-              dateVal = `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
-            } else if (typeof dateVal === 'string') {
-              // Try to normalize common date formats (DD-MM-YYYY, DD/MM/YYYY)
-              const dmyMatch = dateVal.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-              if (dmyMatch) {
-                dateVal = `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
-              }
-            }
-            return {
-              transaction_date: dateVal,
-              amount: parseFloat(r[amountCol] || '0'),
-              reference_number: String(r[refCol] || r['Reference'] || ''),
-              narration: String(r[narrCol] || r['Narration'] || ''),
-              payment_mode: String(r[modeCol] || 'NEFT'),
-            };
-          })
-          .filter((r: ParsedRow) => r.amount > 0 && r.transaction_date);
-
+        const parsed = parseBankStatementSheet(ws);
         setRows(parsed);
         if (parsed.length === 0) {
-          toast({ title: 'No valid transactions found', description: `Detected columns: ${[dateCol, amountCol, refCol, narrCol, modeCol].filter(Boolean).join(', ')}. Check that Amount > 0 and Date is present.`, variant: 'destructive' });
+          toast({
+            title: 'No valid credit transactions found',
+            description: 'Header was detected, but no rows with Credit > 0 and a Value Date.',
+            variant: 'destructive',
+          });
+        } else {
+          toast({
+            title: 'Statement parsed',
+            description: `${parsed.length} credit transaction(s) ready to import.`,
+          });
         }
-      } catch {
-        toast({ title: 'Failed to parse file', variant: 'destructive' });
+      } catch (err) {
+        toast({
+          title: 'Could not parse bank statement',
+          description: err instanceof Error ? err.message : 'Failed to parse file',
+          variant: 'destructive',
+        });
+      } finally {
+        if (fileRef.current) fileRef.current.value = '';
       }
     };
     reader.readAsBinaryString(file);
@@ -132,7 +300,12 @@ export const BankStatementUpload = () => {
             <Button variant="ghost" size="sm" className="mt-2" onClick={handleDownloadTemplate}>
               <Download className="h-4 w-4 mr-1" />Download Sample Template
             </Button>
-            <p className="text-xs text-muted-foreground mt-1">Expected columns: Date, Amount, Reference, Narration, Mode</p>
+            <p className="text-xs text-muted-foreground mt-2">
+              Accepts bank exports with Account Number / Account Name above the table.
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Transaction columns: Value Date, Description, Ref No./Cheque No., Branch Code, Credit
+            </p>
           </div>
 
           {rows.length > 0 && (

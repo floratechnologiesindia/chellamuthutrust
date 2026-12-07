@@ -311,22 +311,50 @@ export async function bookOrUpdateFoodSlot(body: Record<string, unknown>): Promi
 
   const mealType = payload.meal_type != null ? String(payload.meal_type) : undefined;
   const siblings = await FoodSlot.find(siblingQueryForCell(homeId, date, timeSlot, mealType));
-  const bookedByOther = siblings.find(
-    (s) => slotIsBooked(s) && s.donor_id && payload.donor_id && s.donor_id !== payload.donor_id,
-  );
-  if (bookedByOther) {
-    throw new AppError('This slot is already booked by another donor', 409);
+  const alreadyBooked = siblings.find((s) => slotIsBooked(s));
+  if (alreadyBooked?.donor_id && payload.donor_id && String(alreadyBooked.donor_id) !== String(payload.donor_id)) {
+    throw new AppError('This slot is already booked and cannot be booked again', 409);
   }
 
   const canonical = pickCanonicalFoodSlot(siblings);
   if (canonical) {
+    const previousPaid = Number(canonical.amount_paid || 0);
+    const previous = {
+      amount_paid: canonical.amount_paid,
+      payment_status: canonical.payment_status,
+      cheque_status: canonical.cheque_status,
+      payment_mode: canonical.payment_mode,
+      donor_id: canonical.donor_id,
+    };
     Object.assign(canonical, payload);
     await canonical.save();
     await dedupeFoodSlotCell(homeId, date, timeSlot, canonical._id, canonical.meal_type);
+    try {
+      const { foodSlotPaymentBecameThankable, deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
+      if (foodSlotPaymentBecameThankable(previous, canonical)) {
+        await deliverFoodSlotThankYou(canonical, {
+          paymentAmount: Math.max(0, Number(canonical.amount_paid || 0) - previousPaid),
+          previousPaid,
+        });
+      }
+    } catch (err) {
+      console.error('[bookOrUpdateFoodSlot] thank-you letter failed:', err);
+    }
     return canonical;
   }
 
   const created = await FoodSlot.create(payload);
+  try {
+    const { foodSlotPaymentBecameThankable, deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
+    if (foodSlotPaymentBecameThankable({ amount_paid: 0 }, created)) {
+      await deliverFoodSlotThankYou(created, {
+        paymentAmount: Number(created.amount_paid || 0),
+        previousPaid: 0,
+      });
+    }
+  } catch (err) {
+    console.error('[bookOrUpdateFoodSlot] thank-you letter failed:', err);
+  }
   return created;
 }
 

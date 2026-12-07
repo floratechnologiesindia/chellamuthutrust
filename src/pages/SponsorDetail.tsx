@@ -30,6 +30,7 @@ import { useManualDonationPayment } from '@/hooks/useManualPayment';
 import { isManualPaymentsEnabled, isRazorpayEnabled } from '@/lib/manualPayments';
 import { getLoginPath, isDonorPortal } from '@/lib/portal';
 import { getRazorpayDonorEmail } from '@/lib/donorEmail';
+import { isNeedVisibleToDonors } from '@/lib/needApprovalUtils';
 import { apiFetch } from '@/integrations/supabase/client';
 import { Calendar, MapPin, Users, ArrowLeft, Heart, Loader2, IndianRupee, Package } from 'lucide-react';
 import type { Database } from '@/integrations/supabase/types';
@@ -53,7 +54,8 @@ function mapSponsorshipType(details: FoodDonationDetails): DonationType {
 function mapOccasionType(
   details: FoodDonationDetails,
 ): Database['public']['Enums']['occasion_type'] {
-  if (details.occasion_type === 'special_day') return 'other';
+  if (details.occasion_type === 'wedding_anniversary') return 'wedding_anniversary';
+  if ((details.occasion_type as string) === 'special_day') return 'other';
   return details.occasion_type;
 }
 
@@ -139,6 +141,30 @@ const SponsorDetail = () => {
           </p>
           <Button asChild>
             <Link to={sponsorListPath}>Browse All Needs</Link>
+          </Button>
+        </div>
+      </MainLayout>
+    );
+  }
+
+  const staffPreview =
+    user?.role === 'super_admin' || user?.role === 'admin' || user?.role === 'warden';
+  if (
+    !isNeedVisibleToDonors(
+      (need as { approval_status?: string }).approval_status,
+      need.status,
+    ) &&
+    !staffPreview
+  ) {
+    return (
+      <MainLayout>
+        <div className="container py-16 text-center">
+          <h1 className="font-display text-2xl font-bold mb-4">Campaign not available</h1>
+          <p className="text-muted-foreground mb-6">
+            This requirement is not currently shown to donors.
+          </p>
+          <Button asChild>
+            <Link to={sponsorListPath}>Browse Campaigns</Link>
           </Button>
         </div>
       </MainLayout>

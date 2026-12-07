@@ -49,6 +49,16 @@ export async function completeDonationPayment(donationId: string, donorId: strin
     payment: payment.toObject() as typeof payment,
   });
 
+  try {
+    const { deliverDonationPaymentThankYou } = await import('./thankYouNote.service.js');
+    await deliverDonationPaymentThankYou(
+      donation.toObject() as typeof donation,
+      payment.toObject() as typeof payment,
+    );
+  } catch (err) {
+    console.error('[donation-payment] thank-you letter failed:', err);
+  }
+
   const home = await Home.findById(donation.home_id).select('name').lean();
   const homeName = home?.name || 'the home';
 
@@ -101,6 +111,7 @@ export interface CompleteFoodSlotPaymentInput {
   sponsor_for?: string;
   donate_on_behalf_of?: string;
   include_refreshment?: boolean;
+  skipThankYou?: boolean;
 }
 
 /** Book slot on payment, or apply balance payment on an already-booked slot. */
@@ -126,6 +137,7 @@ export async function completeFoodSlotPayment(
     sponsor_for: sponsorFor,
     donate_on_behalf_of: donateOnBehalfOf,
     include_refreshment: includeRefreshment,
+    skipThankYou,
   } = input;
 
   if (!homeId || !trustId || !date || !timeSlot || amount == null) {
@@ -199,7 +211,7 @@ export async function completeFoodSlotPayment(
         return { success: true, alreadyPaid: true, slot: toApiDoc(existing) };
       }
       const slot = await applyDonorFoodSlotPayment(existing, donorId, amount);
-      await notifyDonorFoodSlotPaymentSuccess(donorId, slot, amount);
+      await notifyDonorFoodSlotPaymentSuccess(donorId, slot, amount, { skipThankYou });
       const pledge = await attachPledge(slot);
       return { success: true, slot: toApiDoc(slot), pledge };
     }
@@ -215,7 +227,7 @@ export async function completeFoodSlotPayment(
       return { success: true, alreadyPaid: true, slot: toApiDoc(bookedForDonor) };
     }
     const slot = await applyDonorFoodSlotPayment(bookedForDonor, donorId, amount);
-    await notifyDonorFoodSlotPaymentSuccess(donorId, slot, amount);
+    await notifyDonorFoodSlotPaymentSuccess(donorId, slot, amount, { skipThankYou });
     const pledge = await attachPledge(slot);
     return { success: true, slot: toApiDoc(slot), pledge };
   }
@@ -240,8 +252,98 @@ export async function completeFoodSlotPayment(
 
   await bookRefreshmentIfNeeded();
 
-  await notifyDonorFoodSlotPaymentSuccess(donorId, slot, amount);
+  await notifyDonorFoodSlotPaymentSuccess(donorId, slot, amount, { skipThankYou });
   const pledge = await attachPledge(slot);
 
   return { success: true, slot: toApiDoc(slot), pledge };
+}
+
+/** Book all items in a pending food slot cart after payment. */
+export async function completeFoodSlotCartPayment(
+  donorId: string,
+  cartId: string,
+  meta?: {
+    occasion_type?: string;
+    occasion_note?: string;
+    recurring_frequency?: string;
+    donation_for?: string;
+    event_date?: string;
+    reason?: string;
+    sponsor_for?: string;
+    donate_on_behalf_of?: string;
+  },
+) {
+  const { FoodSlotCart } = await import('../models/FoodSlotCart.js');
+  const cart = await FoodSlotCart.findById(cartId);
+  if (!cart) throw new AppError('Food booking cart not found', 404);
+  if (cart.status === 'paid') {
+    return { success: true, alreadyPaid: true, booked: cart.items.length, failed: 0 };
+  }
+
+  const occasion_type = meta?.occasion_type || cart.occasion_type;
+  const occasion_note = meta?.occasion_note || cart.occasion_note;
+  const recurring_frequency = meta?.recurring_frequency || cart.recurring_frequency;
+  const donation_for = meta?.donation_for || cart.donation_for;
+  const event_date = meta?.event_date || cart.event_date;
+  const reason = meta?.reason || cart.reason;
+  const sponsor_for = meta?.sponsor_for || cart.sponsor_for;
+  const donate_on_behalf_of = meta?.donate_on_behalf_of || cart.donate_on_behalf_of;
+
+  let booked = 0;
+  let failed = 0;
+  const errors: string[] = [];
+  const bookedSlotIds: string[] = [];
+
+  for (const item of cart.items) {
+    try {
+      const result = await completeFoodSlotPayment(donorId, {
+        food_slot_id: item.food_slot_id || undefined,
+        home_id: item.home_id,
+        trust_id: item.trust_id,
+        date: item.date,
+        time_slot: item.time_slot,
+        amount: item.amount,
+        occasion_type,
+        occasion_note,
+        recurring_frequency: booked === 0 ? recurring_frequency : undefined,
+        donation_for,
+        event_date,
+        reason,
+        sponsor_for,
+        donate_on_behalf_of,
+        skipThankYou: true,
+      });
+      booked += 1;
+      const slotId = (result as { slot?: { id?: string; _id?: string } })?.slot?.id
+        || (result as { slot?: { id?: string; _id?: string } })?.slot?._id;
+      if (slotId) bookedSlotIds.push(String(slotId));
+    } catch (err) {
+      failed += 1;
+      errors.push(err instanceof Error ? err.message : 'Book failed');
+    }
+  }
+
+  if (booked > 0) {
+    cart.status = 'paid';
+    cart.donor_id = donorId;
+    await cart.save();
+    try {
+      const { deliverFoodCartThankYou } = await import('./thankYouNote.service.js');
+      const cartTotal = cart.items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+      await deliverFoodCartThankYou({
+        cartId: String(cart._id),
+        donorId,
+        amount: cartTotal,
+        slotIds: bookedSlotIds,
+      });
+    } catch (err) {
+      console.error('[food-cart] thank-you letter failed:', err);
+    }
+  }
+
+  if (booked === 0 && failed > 0) {
+    throw new AppError(errors[0] || 'Could not book any food slots', 409);
+  }
+
+  return { success: true, booked, failed, errors };
 }

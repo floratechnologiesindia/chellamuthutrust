@@ -153,6 +153,7 @@ export const useBulkImportTransactions = () => {
       narration?: string;
       payment_mode: string;
       remarks?: string;
+      branch_code?: string;
     }>) => {
       if (!user) throw new Error('Not authenticated');
       
@@ -170,7 +171,15 @@ export const useBulkImportTransactions = () => {
         created_by: user!.id,
         source: 'import',
         status: 'unidentified',
-        ...t,
+        reconciliation_status: 'pending',
+        transaction_type: 'credit',
+        description: t.narration || t.remarks || 'Bank credit',
+        narration: t.narration,
+        branch_code: t.branch_code,
+        transaction_date: t.transaction_date,
+        amount: t.amount,
+        reference_number: t.reference_number,
+        payment_mode: t.payment_mode,
       }));
 
       const { error } = await supabase.from('bank_transactions').insert(rows);

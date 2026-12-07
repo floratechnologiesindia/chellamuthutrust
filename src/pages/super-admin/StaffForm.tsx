@@ -12,11 +12,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { ArrowLeft, User, Save, Shield, Building2, Home, Key, RefreshCw, Eye, EyeOff, AlertCircle, Loader2 } from 'lucide-react';
+import { ArrowLeft, User, Save, Shield, Building2, Home, Key, Eye, EyeOff, AlertCircle, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { useCreateUser, useTrusts, useUsers, useUpdateUser } from '@/hooks/useUsers';
+import { useCreateUser, useUsers, useUpdateUser, useResetPassword } from '@/hooks/useUsers';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { useHomes } from '@/hooks/useHomes';
 import { listUserProjectAssignments } from '@/lib/assignPrimarySocialWorker';
 import {
@@ -65,16 +66,6 @@ type StaffFormData = {
   primary_home_id: string;
 };
 
-// Generate a random password
-const generatePassword = () => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%';
-  let password = '';
-  for (let i = 0; i < 12; i++) {
-    password += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return password;
-};
-
 const StaffForm = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -98,11 +89,13 @@ const StaffForm = () => {
   const [createdCredentials, setCreatedCredentials] = useState({ email: '', password: '', name: '' });
   const [isFormReady, setIsFormReady] = useState(!isEditing); // Ready immediately if creating
 
-  const { data: trusts = [], isLoading: trustsLoading } = useTrusts();
+  const { trusts, defaultTrustId, isSingleTrust, isLoading: trustsLoading } = useSoleTrust();
   const { data: homes = [], isLoading: homesLoading } = useHomes();
   const { data: users = [], isLoading: usersLoading } = useUsers();
   const createUser = useCreateUser();
   const updateUser = useUpdateUser();
+  const resetPassword = useResetPassword();
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
 
   // Check if user is authenticated and is super_admin
   const isAuthenticated = !!session?.access_token;
@@ -115,6 +108,13 @@ const StaffForm = () => {
   const filteredHomes = formData.assigned_trust_id 
     ? homes.filter(h => h.trust_id === formData.assigned_trust_id)
     : homes;
+
+  // Single-org: auto-assign the sole trust
+  useEffect(() => {
+    if (defaultTrustId && !formData.assigned_trust_id) {
+      setFormData((prev) => ({ ...prev, assigned_trust_id: defaultTrustId }));
+    }
+  }, [defaultTrustId, formData.assigned_trust_id]);
 
   // Populate form when editing
   useEffect(() => {
@@ -166,22 +166,23 @@ const StaffForm = () => {
         updated.primary_home_id = '';
       }
       // Clear assignments if role doesn't need them
-      if (field === 'role' && !['admin', 'employee', 'warden'].includes(value)) {
+      if (field === 'role' && !['admin', 'employee', 'warden', 'finance'].includes(value)) {
         updated.assigned_trust_id = '';
         updated.assigned_home_ids = [];
         updated.primary_home_id = '';
+      } else if (
+        field === 'role' &&
+        ['admin', 'employee', 'warden', 'finance'].includes(value) &&
+        !updated.assigned_trust_id &&
+        defaultTrustId
+      ) {
+        updated.assigned_trust_id = defaultTrustId;
       }
       return updated;
     });
     if (errors[field]) {
       setErrors(prev => ({ ...prev, [field]: undefined }));
     }
-  };
-
-  const handleGeneratePassword = () => {
-    const newPassword = generatePassword();
-    setFormData(prev => ({ ...prev, password: newPassword }));
-    setShowPassword(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -206,6 +207,11 @@ const StaffForm = () => {
         toast.error('Please assign the social worker to a trust');
         return;
       }
+      if (formData.role === 'warden' && formData.assigned_home_ids.length === 0) {
+        setErrors({ assigned_home_ids: 'Social Workers must be assigned to at least one project' });
+        toast.error('Please assign the social worker to at least one project');
+        return;
+      }
       
       if (isEditing && staffId) {
         const primaryHomeId =
@@ -217,6 +223,7 @@ const StaffForm = () => {
           userId: staffId,
           updates: {
             name: formData.name,
+            email: formData.email,
             phone: formData.phone || null,
             trust_id: formData.assigned_trust_id || null,
           },
@@ -410,12 +417,8 @@ const StaffForm = () => {
                     onChange={(e) => handleChange('email', e.target.value)}
                     placeholder="staff@example.com"
                     className={errors.email ? 'border-destructive' : ''}
-                    disabled={isEditing}
                   />
                   {errors.email && <p className="text-xs text-destructive">{errors.email}</p>}
-                  {isEditing && (
-                    <p className="text-xs text-muted-foreground">Email cannot be changed after creation</p>
-                  )}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="phone">Phone Number</Label>
@@ -430,56 +433,93 @@ const StaffForm = () => {
             </CardContent>
           </Card>
 
-          {/* Password - Only for new users */}
-          {!isEditing && (
-            <Card className="mb-6">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Key className="h-5 w-5" />
-                  Login Credentials
-                </CardTitle>
-                <CardDescription>Set initial password for the staff member</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="password">Password *</Label>
-                  <div className="flex gap-2">
-                    <div className="relative flex-1">
-                      <Input
-                        id="password"
-                        type={showPassword ? 'text' : 'password'}
-                        value={formData.password}
-                        onChange={(e) => handleChange('password', e.target.value)}
-                        placeholder="Minimum 8 characters"
-                        className={errors.password ? 'border-destructive pr-10' : 'pr-10'}
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="absolute right-0 top-0 h-full"
-                        onClick={() => setShowPassword(!showPassword)}
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </Button>
-                    </div>
+          {/* Password - create or reset on edit */}
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Key className="h-5 w-5" />
+                Login Credentials
+              </CardTitle>
+              <CardDescription>
+                {isEditing
+                  ? 'Set a new password manually (leave blank to keep the current password)'
+                  : 'Set the login password for the staff member'}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="password">
+                  {isEditing ? 'New Password' : 'Password *'}
+                </Label>
+                <div className="relative">
+                  <Input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    value={formData.password}
+                    onChange={(e) => handleChange('password', e.target.value)}
+                    placeholder={isEditing ? 'Enter new password (optional)' : 'Minimum 8 characters'}
+                    className={errors.password ? 'border-destructive pr-10' : 'pr-10'}
+                    autoComplete="new-password"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute right-0 top-0 h-full"
+                    onClick={() => setShowPassword(!showPassword)}
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </Button>
+                </div>
+                {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
+                {isEditing ? (
+                  <div className="flex flex-wrap gap-2 pt-1">
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={handleGeneratePassword}
+                      disabled={isResettingPassword || !staffId || formData.password.length < 8}
+                      onClick={async () => {
+                        if (!staffId || formData.password.length < 8) {
+                          toast.error('Enter a new password of at least 8 characters');
+                          return;
+                        }
+                        setIsResettingPassword(true);
+                        try {
+                          await resetPassword.mutateAsync({
+                            userId: staffId,
+                            password: formData.password,
+                          });
+                          setCreatedCredentials({
+                            email: formData.email,
+                            password: formData.password,
+                            name: formData.name,
+                          });
+                          setShowCredentialsModal(true);
+                          setFormData((prev) => ({ ...prev, password: '' }));
+                          toast.success(`Password updated for ${formData.name}`);
+                        } catch (err: any) {
+                          toast.error(err.message || 'Failed to update password');
+                        } finally {
+                          setIsResettingPassword(false);
+                        }
+                      }}
                     >
-                      <RefreshCw className="h-4 w-4 mr-2" />
-                      Generate
+                      {isResettingPassword ? (
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      ) : (
+                        <Key className="h-4 w-4 mr-2" />
+                      )}
+                      Save New Password
                     </Button>
                   </div>
-                  {errors.password && <p className="text-xs text-destructive">{errors.password}</p>}
+                ) : (
                   <p className="text-xs text-muted-foreground">
                     Password will be shown after staff creation. Share it securely with the staff member.
                   </p>
-                </div>
-              </CardContent>
-            </Card>
-          )}
+                )}
+              </div>
+            </CardContent>
+          </Card>
 
           {/* Role & Permissions */}
           <Card className="mb-6">
@@ -520,7 +560,8 @@ const StaffForm = () => {
               </div>
 
               {/* Trust Assignment for Admin/Employee */}
-              {(formData.role === 'admin' || formData.role === 'employee' || formData.role === 'finance') && (
+              {(formData.role === 'admin' || formData.role === 'employee' || formData.role === 'finance') &&
+                !isSingleTrust && (
                 <div className="space-y-2">
                   <Label htmlFor="trust" className="flex items-center gap-2">
                     <Building2 className="h-4 w-4" />
@@ -551,29 +592,31 @@ const StaffForm = () => {
               {/* Trust & Project Assignment for Social Worker */}
               {formData.role === 'warden' && (
                 <>
-                  <div className="space-y-2">
-                    <Label htmlFor="trust" className="flex items-center gap-2">
-                      <Building2 className="h-4 w-4" />
-                      Select Trust *
-                    </Label>
-                    <Select 
-                      value={formData.assigned_trust_id || '__all__'} 
-                      onValueChange={(value) => handleChange('assigned_trust_id', value === '__all__' ? '' : value)}
-                      disabled={trustsLoading}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder={trustsLoading ? 'Loading...' : 'Select a trust (optional filter)'} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__all__">All Trusts</SelectItem>
-                        {trusts.map(trust => (
-                          <SelectItem key={trust.id} value={trust.id}>
-                            {trust.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {!isSingleTrust && (
+                    <div className="space-y-2">
+                      <Label htmlFor="trust" className="flex items-center gap-2">
+                        <Building2 className="h-4 w-4" />
+                        Select Trust *
+                      </Label>
+                      <Select 
+                        value={formData.assigned_trust_id || '__all__'} 
+                        onValueChange={(value) => handleChange('assigned_trust_id', value === '__all__' ? '' : value)}
+                        disabled={trustsLoading}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder={trustsLoading ? 'Loading...' : 'Select a trust (optional filter)'} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__all__">All Trusts</SelectItem>
+                          {trusts.map(trust => (
+                            <SelectItem key={trust.id} value={trust.id}>
+                              {trust.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                   <div className="space-y-2 md:col-span-2">
                     <Label className="flex items-center gap-2">
                       <Home className="h-4 w-4" />

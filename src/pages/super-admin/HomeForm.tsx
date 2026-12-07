@@ -15,7 +15,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ArrowLeft, Home, Save, MapPin, Users, Images, UserCheck, Plus, ExternalLink } from 'lucide-react';
-import { useHome, useTrusts } from '@/hooks/useHomes';
+import { useHome } from '@/hooks/useHomes';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { useHomeTypes } from '@/hooks/useHomeTypes';
 import { useUsers } from '@/hooks/useUsers';
 import { PhotoGalleryManager } from '@/components/homes/PhotoGalleryManager';
@@ -29,16 +30,21 @@ import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Database } from '@/integrations/supabase/types';
+import {
+  CAPACITY_NUMBER_OPTIONS,
+  isChildCapacityType,
+} from '@/lib/homeTypeConstants';
 
 type HomeTypeEnum = Database['public']['Enums']['home_type'];
 
 const homeSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
-  type: z.string().min(1, 'Please select a project type'),
+  type: z.string().min(1, 'Please select a category'),
   trust_id: z.string().uuid('Please select a trust'),
   description: z.string().optional(),
   address: z.string().min(5, 'Address is required'),
   city: z.string().min(2, 'City is required'),
+  district: z.string().min(2, 'District is required'),
   state: z.string().min(2, 'State is required'),
   country: z.string().min(2, 'Country is required'),
   pincode: z.string().min(5, 'Valid pincode is required'),
@@ -52,6 +58,35 @@ const homeSchema = z.object({
 
 type HomeFormData = z.infer<typeof homeSchema>;
 
+function CapacityNumberSelect({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: number;
+  onChange: (n: number) => void;
+}) {
+  const options =
+    value > CAPACITY_NUMBER_OPTIONS[CAPACITY_NUMBER_OPTIONS.length - 1]
+      ? [...CAPACITY_NUMBER_OPTIONS, value]
+      : CAPACITY_NUMBER_OPTIONS;
+  return (
+    <Select value={String(value)} onValueChange={(v) => onChange(parseInt(v, 10) || 0)}>
+      <SelectTrigger id={id}>
+        <SelectValue placeholder="Select number" />
+      </SelectTrigger>
+      <SelectContent className="max-h-60">
+        {options.map((n) => (
+          <SelectItem key={n} value={String(n)}>
+            {n}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 const HomeForm = () => {
   const navigate = useNavigate();
   const { homeId } = useParams();
@@ -59,7 +94,7 @@ const HomeForm = () => {
   const isEditing = Boolean(homeId);
 
   const { data: existingHome, isLoading: loadingHome } = useHome(homeId || null);
-  const { data: trusts, isLoading: loadingTrusts } = useTrusts();
+  const { trusts, defaultTrustId, isSingleTrust, isLoading: loadingTrusts } = useSoleTrust();
   const { data: homeTypes, isLoading: loadingHomeTypes } = useHomeTypes();
   const { data: users = [], isLoading: loadingUsers } = useUsers();
 
@@ -70,6 +105,7 @@ const HomeForm = () => {
     description: '',
     address: '',
     city: '',
+    district: '',
     state: '',
     country: 'India',
     pincode: '',
@@ -98,10 +134,10 @@ const HomeForm = () => {
   const [mainImageCleared, setMainImageCleared] = useState(false);
 
   useEffect(() => {
-    if (!isEditing && trusts && trusts.length > 0 && !formData.trust_id) {
-      setFormData((prev) => ({ ...prev, trust_id: trusts[0].id }));
+    if (!isEditing && defaultTrustId && !formData.trust_id) {
+      setFormData((prev) => ({ ...prev, trust_id: defaultTrustId }));
     }
-  }, [trusts, isEditing, formData.trust_id]);
+  }, [defaultTrustId, isEditing, formData.trust_id]);
 
   useEffect(() => {
     if (isEditing && existingHome) {
@@ -112,6 +148,7 @@ const HomeForm = () => {
         description: existingHome.description || '',
         address: existingHome.address,
         city: existingHome.city,
+        district: (existingHome as { district?: string }).district || '',
         state: existingHome.state,
         country: existingHome.country,
         pincode: existingHome.pincode,
@@ -184,13 +221,14 @@ const HomeForm = () => {
         description: validated.description || null,
         address: validated.address,
         city: validated.city,
+        district: validated.district,
         state: validated.state,
         country: validated.country,
         pincode: validated.pincode,
-        capacity_children_male: validated.capacity_children_male,
-        capacity_children_female: validated.capacity_children_female,
-        capacity_elderly_male: validated.capacity_elderly_male,
-        capacity_elderly_female: validated.capacity_elderly_female,
+        capacity_children_male: isChildCapacityType(validated.type) ? validated.capacity_children_male : 0,
+        capacity_children_female: isChildCapacityType(validated.type) ? validated.capacity_children_female : 0,
+        capacity_elderly_male: !isChildCapacityType(validated.type) ? validated.capacity_elderly_male : 0,
+        capacity_elderly_female: !isChildCapacityType(validated.type) ? validated.capacity_elderly_female : 0,
         image_url: imageUrl,
         contact_details: validated.contact_details || null,
         supported_by: validated.supported_by || null,
@@ -300,7 +338,7 @@ const HomeForm = () => {
                 <Home className="h-5 w-5" />
                 Basic Information
               </CardTitle>
-              <CardDescription>Project name, type, and trust assignment</CardDescription>
+              <CardDescription>Project name, category, and trust assignment</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid md:grid-cols-2 gap-4">
@@ -316,14 +354,14 @@ const HomeForm = () => {
                   {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="type">Project Type *</Label>
+                  <Label htmlFor="type">Category *</Label>
                   <Select
                     value={formData.type}
                     onValueChange={(value) => handleChange('type', value)}
                     disabled={loadingHomeTypes}
                   >
                     <SelectTrigger className={errors.type ? 'border-destructive' : ''}>
-                      <SelectValue placeholder={loadingHomeTypes ? 'Loading...' : 'Select type'} />
+                      <SelectValue placeholder={loadingHomeTypes ? 'Loading...' : 'Select category'} />
                     </SelectTrigger>
                     <SelectContent>
                       {homeTypes?.map((ht) => (
@@ -336,26 +374,28 @@ const HomeForm = () => {
                   {errors.type && <p className="text-xs text-destructive">{errors.type}</p>}
                 </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="trust_id">Assigned Trust *</Label>
-                <Select
-                  value={formData.trust_id}
-                  onValueChange={(value) => handleChange('trust_id', value)}
-                  disabled={loadingTrusts}
-                >
-                  <SelectTrigger className={errors.trust_id ? 'border-destructive' : ''}>
-                    <SelectValue placeholder={loadingTrusts ? 'Loading trusts...' : 'Select a trust'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {trusts?.map((trust) => (
-                      <SelectItem key={trust.id} value={trust.id}>
-                        {trust.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {errors.trust_id && <p className="text-xs text-destructive">{errors.trust_id}</p>}
-              </div>
+              {!isSingleTrust && (
+                <div className="space-y-2">
+                  <Label htmlFor="trust_id">Assigned Trust *</Label>
+                  <Select
+                    value={formData.trust_id}
+                    onValueChange={(value) => handleChange('trust_id', value)}
+                    disabled={loadingTrusts}
+                  >
+                    <SelectTrigger className={errors.trust_id ? 'border-destructive' : ''}>
+                      <SelectValue placeholder={loadingTrusts ? 'Loading trusts...' : 'Select a trust'} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {trusts.map((trust) => (
+                        <SelectItem key={trust.id} value={trust.id}>
+                          {trust.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {errors.trust_id && <p className="text-xs text-destructive">{errors.trust_id}</p>}
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="description">About the Project</Label>
                 <Textarea
@@ -411,7 +451,9 @@ const HomeForm = () => {
             </CardHeader>
             <CardContent className="space-y-4">
               {!formData.trust_id ? (
-                <p className="text-sm text-muted-foreground">Select a trust first to choose a social worker.</p>
+                <p className="text-sm text-muted-foreground">
+                  {isSingleTrust ? 'Loading organisation…' : 'Select a trust first to choose a social worker.'}
+                </p>
               ) : (
                 <>
                   <div className="flex flex-col sm:flex-row gap-2">
@@ -484,67 +526,79 @@ const HomeForm = () => {
                 <Users className="h-5 w-5" />
                 Capacity
               </CardTitle>
-              <CardDescription>Number of residents the home can accommodate by gender</CardDescription>
+              <CardDescription>
+                Number of residents the home can accommodate by gender
+                {!formData.type && ' — select a category first'}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              <div className="space-y-3">
-                <Label className="text-base font-medium">Children Capacity</Label>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="capacity_children_male" className="text-sm text-muted-foreground">
-                      Male
-                    </Label>
-                    <Input
-                      id="capacity_children_male"
-                      type="number"
-                      min="0"
-                      value={formData.capacity_children_male}
-                      onChange={(e) => handleChange('capacity_children_male', parseInt(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="capacity_children_female" className="text-sm text-muted-foreground">
-                      Female
-                    </Label>
-                    <Input
-                      id="capacity_children_female"
-                      type="number"
-                      min="0"
-                      value={formData.capacity_children_female}
-                      onChange={(e) => handleChange('capacity_children_female', parseInt(e.target.value) || 0)}
-                    />
+              {!formData.type ? (
+                <p className="text-sm text-muted-foreground">Select a category first to set capacity.</p>
+              ) : (
+                <div className="space-y-3">
+                  <Label className="text-base font-medium">
+                    {isChildCapacityType(formData.type) ? 'Resident Capacity' : 'Capacity'}
+                  </Label>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label
+                        htmlFor={isChildCapacityType(formData.type) ? 'capacity_children_male' : 'capacity_elderly_male'}
+                        className="text-sm text-muted-foreground"
+                      >
+                        Male
+                      </Label>
+                      <CapacityNumberSelect
+                        id={isChildCapacityType(formData.type) ? 'capacity_children_male' : 'capacity_elderly_male'}
+                        value={
+                          isChildCapacityType(formData.type)
+                            ? formData.capacity_children_male
+                            : formData.capacity_elderly_male
+                        }
+                        onChange={(n) =>
+                          handleChange(
+                            isChildCapacityType(formData.type)
+                              ? 'capacity_children_male'
+                              : 'capacity_elderly_male',
+                            n,
+                          )
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label
+                        htmlFor={
+                          isChildCapacityType(formData.type)
+                            ? 'capacity_children_female'
+                            : 'capacity_elderly_female'
+                        }
+                        className="text-sm text-muted-foreground"
+                      >
+                        Female
+                      </Label>
+                      <CapacityNumberSelect
+                        id={
+                          isChildCapacityType(formData.type)
+                            ? 'capacity_children_female'
+                            : 'capacity_elderly_female'
+                        }
+                        value={
+                          isChildCapacityType(formData.type)
+                            ? formData.capacity_children_female
+                            : formData.capacity_elderly_female
+                        }
+                        onChange={(n) =>
+                          handleChange(
+                            isChildCapacityType(formData.type)
+                              ? 'capacity_children_female'
+                              : 'capacity_elderly_female',
+                            n,
+                          )
+                        }
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="space-y-3">
-                <Label className="text-base font-medium">Elderly Capacity</Label>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="capacity_elderly_male" className="text-sm text-muted-foreground">
-                      Male
-                    </Label>
-                    <Input
-                      id="capacity_elderly_male"
-                      type="number"
-                      min="0"
-                      value={formData.capacity_elderly_male}
-                      onChange={(e) => handleChange('capacity_elderly_male', parseInt(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="capacity_elderly_female" className="text-sm text-muted-foreground">
-                      Female
-                    </Label>
-                    <Input
-                      id="capacity_elderly_female"
-                      type="number"
-                      min="0"
-                      value={formData.capacity_elderly_female}
-                      onChange={(e) => handleChange('capacity_elderly_female', parseInt(e.target.value) || 0)}
-                    />
-                  </div>
-                </div>
-              </div>
+              )}
             </CardContent>
           </Card>
 
@@ -579,6 +633,18 @@ const HomeForm = () => {
                   />
                   {errors.city && <p className="text-xs text-destructive">{errors.city}</p>}
                 </div>
+                <div className="space-y-2">
+                  <Label htmlFor="district">District *</Label>
+                  <Input
+                    id="district"
+                    value={formData.district}
+                    onChange={(e) => handleChange('district', e.target.value)}
+                    className={errors.district ? 'border-destructive' : ''}
+                  />
+                  {errors.district && <p className="text-xs text-destructive">{errors.district}</p>}
+                </div>
+              </div>
+              <div className="grid md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="state">State *</Label>
                   <Input

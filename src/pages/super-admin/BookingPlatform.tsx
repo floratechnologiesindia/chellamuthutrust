@@ -1,31 +1,23 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { SuperAdminNav } from '@/components/layout/SuperAdminNav';
 import DonorFinder from '@/components/booking/DonorFinder';
 import DonorProfilePanel from '@/components/booking/DonorProfilePanel';
 import EventCreator from '@/components/booking/EventCreator';
-import BookingCalendarView from '@/components/booking/BookingCalendarView';
+import { useAuth } from '@/contexts/AuthContext';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { useDonors } from '@/hooks/useDonors';
 import type { DonorWithStats } from '@/hooks/useDonors';
 import { cn } from '@/lib/utils';
-import { Search, User, CalendarPlus, Calendar, CheckCircle } from 'lucide-react';
+import { Search, User, HandHelping, CheckCircle } from 'lucide-react';
 
-type BookingStep = 'find-donor' | 'donor-profile' | 'event-creator' | 'calendar-view';
-
-interface EventDetails {
-  category: string;
-  categoryId: string;
-  homeId: string;
-  trustId: string;
-  date: Date;
-}
+type BookingStep = 'find-donor' | 'donor-profile' | 'book-donation';
 
 const steps = [
   { key: 'find-donor', label: 'Find Donor', icon: Search },
   { key: 'donor-profile', label: 'Donor Profile', icon: User },
-  { key: 'event-creator', label: 'Create Event', icon: CalendarPlus },
-  { key: 'calendar-view', label: 'Book Slot', icon: Calendar },
+  { key: 'book-donation', label: 'Book a Donation', icon: HandHelping },
 ];
 
 export const BookingPlatform = () => {
@@ -33,19 +25,35 @@ export const BookingPlatform = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const donorIdFromUrl = searchParams.get('donorId');
   const { data: donors } = useDonors();
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin';
+  const isAdmin = user?.role === 'admin';
+  const isWarden = user?.role === 'warden';
+  const { assignedProjectIds, home: activeHome } = useActiveProject();
 
-  const [currentStep, setCurrentStep] = useState<BookingStep>(donorIdFromUrl ? 'donor-profile' : 'find-donor');
+  const homeIds = useMemo(() => {
+    if (!isWarden) return undefined;
+    if (assignedProjectIds.length) return assignedProjectIds;
+    return activeHome?.id ? [activeHome.id] : [];
+  }, [isWarden, assignedProjectIds, activeHome?.id]);
+
+  const lockTrustId = isWarden
+    ? activeHome?.trust_id || undefined
+    : isAdmin && !isSuperAdmin
+      ? user?.trust_id || undefined
+      : undefined;
+
+  const [currentStep, setCurrentStep] = useState<BookingStep>(
+    donorIdFromUrl ? 'donor-profile' : 'find-donor',
+  );
   const [selectedDonor, setSelectedDonor] = useState<DonorWithStats | null>(null);
-  const [eventDetails, setEventDetails] = useState<EventDetails | null>(null);
 
-  // Auto-select donor from URL param
   useEffect(() => {
     if (donorIdFromUrl && donors && !selectedDonor) {
-      const found = donors.find(d => d.id === donorIdFromUrl);
+      const found = donors.find((d) => d.id === donorIdFromUrl);
       if (found) {
         setSelectedDonor(found);
         setCurrentStep('donor-profile');
-        // Clean up URL
         searchParams.delete('donorId');
         setSearchParams(searchParams, { replace: true });
       }
@@ -61,39 +69,31 @@ export const BookingPlatform = () => {
     navigate('/super-admin/donors/new');
   };
 
-  const handleProceedToEvent = () => {
-    setCurrentStep('event-creator');
-  };
-
-  const handleShowCalendar = (category: string, categoryId: string, homeId: string, trustId: string, date: Date) => {
-    setEventDetails({ category, categoryId, homeId, trustId, date });
-    setCurrentStep('calendar-view');
+  const handleProceedToBooking = () => {
+    setCurrentStep('book-donation');
   };
 
   const handleBookingComplete = () => {
-    // Reset to start for next booking
     setCurrentStep('find-donor');
     setSelectedDonor(null);
-    setEventDetails(null);
   };
 
-  const getCurrentStepIndex = () => {
-    return steps.findIndex(s => s.key === currentStep);
-  };
+  const getCurrentStepIndex = () => steps.findIndex((s) => s.key === currentStep);
 
   return (
     <MainLayout>
       <div className="container mx-auto py-6 space-y-6">
-        <SuperAdminNav />
+        {isSuperAdmin && <SuperAdminNav />}
 
         <div>
           <h1 className="text-3xl font-bold">Booking Platform</h1>
           <p className="text-muted-foreground">
-            Book events and sponsorships on behalf of donors
+            {isWarden
+              ? 'Book sponsorships and donations for your assigned projects'
+              : 'Book sponsorships and donations on behalf of donors'}
           </p>
         </div>
 
-        {/* Step Indicator */}
         <div className="flex items-center justify-center gap-2 py-4">
           {steps.map((step, index) => {
             const Icon = step.icon;
@@ -101,67 +101,53 @@ export const BookingPlatform = () => {
             const isCompleted = index < getCurrentStepIndex();
             return (
               <div key={step.key} className="flex items-center">
-                <div 
+                <div
                   className={cn(
                     'flex items-center gap-2 px-4 py-2 rounded-full transition-all',
                     isActive && 'bg-primary text-primary-foreground',
                     isCompleted && 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200',
-                    !isActive && !isCompleted && 'bg-muted text-muted-foreground'
+                    !isActive && !isCompleted && 'bg-muted text-muted-foreground',
                   )}
                 >
-                  {isCompleted ? (
-                    <CheckCircle className="h-4 w-4" />
-                  ) : (
-                    <Icon className="h-4 w-4" />
-                  )}
+                  {isCompleted ? <CheckCircle className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
                   <span className="text-sm font-medium hidden sm:inline">{step.label}</span>
                 </div>
                 {index < steps.length - 1 && (
-                  <div className={cn(
-                    'w-8 h-0.5 mx-1',
-                    index < getCurrentStepIndex() ? 'bg-green-500' : 'bg-muted'
-                  )} />
+                  <div
+                    className={cn(
+                      'w-8 h-0.5 mx-1',
+                      index < getCurrentStepIndex() ? 'bg-green-500' : 'bg-muted',
+                    )}
+                  />
                 )}
               </div>
             );
           })}
         </div>
 
-        {/* Step Content */}
         <div className="min-h-[500px]">
           {currentStep === 'find-donor' && (
-            <DonorFinder 
+            <DonorFinder
               onSelectDonor={handleSelectDonor}
-              onCreateNew={handleCreateNewDonor}
+              onCreateNew={isWarden ? undefined : handleCreateNewDonor}
             />
           )}
 
           {currentStep === 'donor-profile' && selectedDonor && (
             <DonorProfilePanel
               donor={selectedDonor}
-              onProceed={handleProceedToEvent}
+              onProceed={handleProceedToBooking}
               onBack={() => setCurrentStep('find-donor')}
             />
           )}
 
-          {currentStep === 'event-creator' && selectedDonor && (
+          {currentStep === 'book-donation' && selectedDonor && (
             <EventCreator
               donor={selectedDonor}
-              onShowCalendar={handleShowCalendar}
               onBack={() => setCurrentStep('donor-profile')}
-            />
-          )}
-
-          {currentStep === 'calendar-view' && selectedDonor && eventDetails && (
-            <BookingCalendarView
-              donor={selectedDonor}
-              category={eventDetails.category}
-              categoryId={eventDetails.categoryId}
-              homeId={eventDetails.homeId}
-              trustId={eventDetails.trustId}
-              selectedDate={eventDetails.date}
-              onBack={() => setCurrentStep('event-creator')}
-              onComplete={handleBookingComplete}
+              onBookingComplete={handleBookingComplete}
+              homeIds={homeIds}
+              lockTrustId={lockTrustId}
             />
           )}
         </div>

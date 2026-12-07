@@ -3,35 +3,26 @@ import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { MapPin, Users, Baby, Heart } from 'lucide-react';
-import type { HomeType } from '@/types';
 import type { HomeWithTrust } from '@/hooks/useHomes';
 import { HomeCardCarousel } from './HomeCardCarousel';
+import { homeTypeLabel, isChildCapacityType } from '@/lib/homeTypeConstants';
 
 interface HomeCardProps {
   home: HomeWithTrust;
 }
-
-const homeTypeLabels: Record<HomeType, string> = {
-  'children_home': 'Children Home',
-  'old_age_home': 'Old Age Home',
-  'mixed': 'Mixed Care',
-  'others': 'Other',
-  'special_children': 'Special Children Home',
-};
-
-const homeTypeIcons: Record<HomeType, React.ReactNode> = {
-  'children_home': <Baby className="h-4 w-4" />,
-  'old_age_home': <Heart className="h-4 w-4" />,
-  'mixed': <Users className="h-4 w-4" />,
-  'others': <Users className="h-4 w-4" />,
-  'special_children': <Baby className="h-4 w-4" />,
-};
 
 export const HomeCard = ({ home }: HomeCardProps) => {
   const trustName = home.trusts?.name;
   const childrenTotal = (home.capacity_children_male || 0) + (home.capacity_children_female || 0);
   const elderlyTotal = (home.capacity_elderly_male || 0) + (home.capacity_elderly_female || 0);
   const totalCapacity = childrenTotal + elderlyTotal;
+  const typeIcon = isChildCapacityType(home.type) ? (
+    <Baby className="h-4 w-4" />
+  ) : home.type === 'special_children' ? (
+    <Heart className="h-4 w-4" />
+  ) : (
+    <Users className="h-4 w-4" />
+  );
 
   return (
     <Card className="group card-hover overflow-hidden h-full flex flex-col">
@@ -41,9 +32,9 @@ export const HomeCard = ({ home }: HomeCardProps) => {
       
       <CardHeader className="pb-2">
         <div className="flex items-start justify-between gap-2">
-          <Badge variant="secondary" className="flex items-center gap-1">
-            {homeTypeIcons[home.type]}
-            {homeTypeLabels[home.type]}
+          <Badge variant="secondary" className="flex items-center gap-1 max-w-full">
+            {typeIcon}
+            <span className="truncate">{homeTypeLabel(home.type)}</span>
           </Badge>
         </div>
         

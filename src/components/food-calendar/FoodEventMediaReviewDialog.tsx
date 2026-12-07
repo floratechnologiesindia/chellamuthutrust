@@ -82,7 +82,7 @@ export function FoodEventMediaReviewDialog({
         </div>
       )}
 
-      {item.completion_photos.length > 0 && (
+      {item.completion_photos?.length > 0 && (
         <div className="space-y-2">
           <Label>Photos ({item.completion_photos.length})</Label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -101,7 +101,7 @@ export function FoodEventMediaReviewDialog({
         </div>
       )}
 
-      {item.completion_videos.length > 0 && (
+      {item.completion_videos?.length > 0 && (
         <div className="space-y-2">
           <Label>Videos ({item.completion_videos.length})</Label>
           <div className="space-y-2">
@@ -118,6 +118,21 @@ export function FoodEventMediaReviewDialog({
               </a>
             ))}
           </div>
+        </div>
+      )}
+
+      {item.media_link && (
+        <div className="space-y-2">
+          <Label>Media link</Label>
+          <a
+            href={item.media_link}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-2 rounded border p-2 text-sm hover:bg-muted/50 break-all"
+          >
+            <Video className="h-4 w-4 shrink-0" />
+            <span>{item.media_link}</span>
+          </a>
         </div>
       )}
     </>

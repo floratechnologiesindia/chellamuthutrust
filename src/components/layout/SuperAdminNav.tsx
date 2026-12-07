@@ -6,10 +6,12 @@ import {
   FileHeart,
   BarChart3,
   UtensilsCrossed,
+  CreditCard,
   Settings,
   CalendarPlus,
   Users,
   Landmark,
+  Megaphone,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -22,9 +24,11 @@ const navItems = [
   { label: 'Booking', path: '/super-admin/booking', icon: CalendarPlus },
   { label: 'Requirements', path: '/admin/needs', icon: FileHeart },
   { label: 'Tasks', path: '/super-admin/task-dashboard', icon: ClipboardList },
-  { label: 'Food Calendar', path: '/food-calendar', icon: UtensilsCrossed },
+  { label: 'Food Sponsorships', path: '/food-calendar', icon: UtensilsCrossed },
+  { label: 'Payments', path: '/payments', icon: CreditCard },
   { label: 'Reports', path: '/reports', icon: BarChart3 },
   { label: 'Finance', path: '/finance', icon: Landmark },
+  { label: 'Promotion', path: '/super-admin/whatsapp-promotion', icon: Megaphone },
   { label: 'Settings', path: '/super-admin/settings', icon: Settings },
 ];
 

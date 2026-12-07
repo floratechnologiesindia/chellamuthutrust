@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils';
 import { formatUserRole } from '@/lib/roleLabels';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStaffUsers, useTask, useCreateTask, useUpdateTask } from '@/hooks/useTasks';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
 
@@ -71,16 +72,13 @@ const TaskForm = () => {
   const { data: existingTask, isLoading: loadingTask } = useTask(taskId);
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
+  const { trusts, defaultTrustId, isSingleTrust } = useSoleTrust();
 
-  // Fetch trusts
-  const { data: trusts } = useQuery({
-    queryKey: ['trusts'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('trusts').select('id, name');
-      if (error) throw error;
-      return data;
-    },
-  });
+  useEffect(() => {
+    if (!isEditing && defaultTrustId && !formData.trust_id) {
+      setFormData((prev) => ({ ...prev, trust_id: defaultTrustId }));
+    }
+  }, [defaultTrustId, isEditing, formData.trust_id]);
 
   // Fetch homes based on trust
   const { data: homes } = useQuery({
@@ -348,34 +346,40 @@ const TaskForm = () => {
             <Card>
               <CardHeader>
                 <CardTitle>Related Items</CardTitle>
-                <CardDescription>Link this task to a trust, home, or need (optional)</CardDescription>
+                <CardDescription>
+                  {isSingleTrust
+                    ? 'Link this task to a project or need (optional)'
+                    : 'Link this task to a trust, home, or need (optional)'}
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="trust">Trust</Label>
-                    <Select 
-                      value={formData.trust_id} 
-                      onValueChange={(value) => setFormData(prev => ({ 
-                        ...prev, 
-                        trust_id: value,
-                        home_id: '',
-                        related_need_id: ''
-                      }))}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select trust (optional)" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="">None</SelectItem>
-                        {(trusts || []).map(trust => (
-                          <SelectItem key={trust.id} value={trust.id}>
-                            {trust.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  {!isSingleTrust && (
+                    <div className="space-y-2">
+                      <Label htmlFor="trust">Trust</Label>
+                      <Select 
+                        value={formData.trust_id} 
+                        onValueChange={(value) => setFormData(prev => ({ 
+                          ...prev, 
+                          trust_id: value,
+                          home_id: '',
+                          related_need_id: ''
+                        }))}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select trust (optional)" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="">None</SelectItem>
+                          {trusts.map(trust => (
+                            <SelectItem key={trust.id} value={trust.id}>
+                              {trust.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
 
                   <div className="space-y-2">
                     <Label htmlFor="home">Project</Label>

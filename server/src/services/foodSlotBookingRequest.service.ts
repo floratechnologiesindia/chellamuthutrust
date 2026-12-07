@@ -161,12 +161,20 @@ export async function confirmFoodSlotBooking(
     } catch (err) {
       console.error('[confirmFoodSlotBooking] acknowledgement failed:', err);
     }
+    if (payment.payment_status === 'FULLY_PAID' || payment.payment_status === 'PARTIALLY_PAID') {
+      try {
+        const { deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
+        await deliverFoodSlotThankYou(slot, { paymentAmount: Number(slot.amount_paid || 0), previousPaid: 0 });
+      } catch (err) {
+        console.error('[confirmFoodSlotBooking] thank-you letter failed:', err);
+      }
+    }
     if (payment.payment_status === 'FULLY_PAID') {
       try {
         const { deliverFoodReceiptThankYou } = await import('./foodReceiptThankYou.service.js');
         await deliverFoodReceiptThankYou(slot._id);
       } catch (err) {
-        console.error('[confirmFoodSlotBooking] receipt/thank-you failed:', err);
+        console.error('[confirmFoodSlotBooking] receipt failed:', err);
       }
     }
   }
@@ -290,10 +298,16 @@ export async function markFoodSlotChequePaid(slotId: string) {
   if (slot.donor_id) {
     await notifyDonorBookingConfirmed(slot.donor_id, slot);
     try {
+      const { deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
+      await deliverFoodSlotThankYou(slot, { paymentAmount: Number(slot.amount_paid || 0), previousPaid: 0 });
+    } catch (err) {
+      console.error('[markFoodSlotChequePaid] thank-you letter failed:', err);
+    }
+    try {
       const { deliverFoodReceiptThankYou } = await import('./foodReceiptThankYou.service.js');
       await deliverFoodReceiptThankYou(slot._id);
     } catch (err) {
-      console.error('[markFoodSlotChequePaid] receipt/thank-you failed:', err);
+      console.error('[markFoodSlotChequePaid] receipt failed:', err);
     }
   }
 

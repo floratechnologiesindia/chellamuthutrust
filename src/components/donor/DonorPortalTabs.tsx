@@ -1,12 +1,11 @@
 import { cn } from '@/lib/utils';
 
-export type DonorPortalTab = 'food' | 'sponsor' | 'donations' | 'impacts' | 'account';
+export type DonorPortalTab = 'food' | 'sponsor' | 'donations' | 'account';
 
 const TABS: { id: DonorPortalTab; label: string }[] = [
   { id: 'food', label: 'Donate Food' },
   { id: 'sponsor', label: 'Campaigns' },
   { id: 'donations', label: 'My Donations' },
-  { id: 'impacts', label: 'My Impacts' },
   { id: 'account', label: 'My Account' },
 ];
 

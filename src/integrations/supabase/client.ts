@@ -11,17 +11,19 @@ class ApiQueryBuilder {
   private limitCount?: number;
   private singleResult = false;
   private maybeSingleResult = false;
+  private wantCount = false;
 
   constructor(table: string) {
     this.table = table;
   }
 
-  select(fields: string) {
+  select(fields: string, options?: { count?: 'exact' | 'planned' | 'estimated' }) {
     // Parse nested includes like "*, trusts (id, name)"
     const includeMatch = fields.match(/(\w+)\s*\(/g);
     if (includeMatch) {
       this.includes = includeMatch.map((m) => m.replace(/\s*\($/, '')).join(',');
     }
+    if (options?.count) this.wantCount = true;
     return this;
   }
 
@@ -87,31 +89,32 @@ class ApiQueryBuilder {
     return qs ? `${url}?${qs}` : url;
   }
 
-  async execute(): Promise<{ data: unknown; error: { message: string } | null }> {
+  async execute(): Promise<{ data: unknown; error: { message: string } | null; count: number | null }> {
     try {
       const url = this.buildUrl();
       const res = await apiFetch(url);
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: res.statusText }));
-        return { data: null, error: { message: err.error || res.statusText } };
+        return { data: null, error: { message: err.error || res.statusText }, count: null };
       }
       let data = await res.json();
       if (this.table === 'user_roles' && data?.role) {
         data = { role: data.role };
-        if (this.singleResult || this.maybeSingleResult) return { data, error: null };
+        if (this.singleResult || this.maybeSingleResult) return { data, error: null, count: null };
       }
       if (this.singleResult || this.maybeSingleResult) {
         if (Array.isArray(data)) data = data[0] || null;
-        if (this.singleResult && !data) return { data: null, error: { message: 'Not found' } };
+        if (this.singleResult && !data) return { data: null, error: { message: 'Not found' }, count: null };
       }
-      return { data, error: null };
+      const count = this.wantCount && Array.isArray(data) ? data.length : null;
+      return { data, error: null, count };
     } catch (e: unknown) {
-      return { data: null, error: { message: e instanceof Error ? e.message : 'Request failed' } };
+      return { data: null, error: { message: e instanceof Error ? e.message : 'Request failed' }, count: null };
     }
   }
 
-  then<TResult1 = { data: unknown; error: { message: string } | null }, TResult2 = never>(
-    onfulfilled?: ((value: { data: unknown; error: { message: string } | null }) => TResult1 | PromiseLike<TResult1>) | null,
+  then<TResult1 = { data: unknown; error: { message: string } | null; count: number | null }, TResult2 = never>(
+    onfulfilled?: ((value: { data: unknown; error: { message: string } | null; count: number | null }) => TResult1 | PromiseLike<TResult1>) | null,
     onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
   ) {
     return this.execute().then(onfulfilled, onrejected);
@@ -338,9 +341,12 @@ export const api = {
         'send-whatsapp': '/send-whatsapp',
         'create-user': '/auth/create-user',
         'reset-user-password': '/auth/reset-user-password',
+        'delete-staff': '/auth/delete-staff',
         'delete-donor': '/auth/delete-donor',
         'impersonate-home': '/auth/impersonate-home',
         'bulk-upload-donors': '/bulk-upload-donors',
+        'send-whatsapp-promotion': '/send-whatsapp-promotion',
+        'send-food-payment-link-whatsapp': '/send-food-payment-link-whatsapp',
       };
       const path = routeMap[name] || `/${name}`;
       const url = path.startsWith('/auth') ? `${API_BASE}${path}` : `${API_BASE}${path}`;

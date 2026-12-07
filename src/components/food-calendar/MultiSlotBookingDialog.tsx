@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { format } from 'date-fns';
+import { format, addDays, parseISO, isBefore, startOfDay } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import {
   Dialog,
@@ -32,10 +32,13 @@ import { cn } from '@/lib/utils';
 import {
   FOOD_OCCASION_OPTIONS,
   FOOD_TIME_SLOT_LABELS,
-  OUTSIDE_MEAL_TYPES,
+  outsideMealTypeForTimeSlot,
   type OutsideMealType,
 } from '@/lib/foodSlotConstants';
-import { buildStaffFoodPurpose } from '@/lib/foodSponsorshipPurpose';
+import {
+  buildStaffFoodPurpose,
+  buildStaffFoodPurposeForSlots,
+} from '@/lib/foodSponsorshipPurpose';
 import {
   appendRefreshmentBookingSlots,
   canOfferRefreshmentOptIn,
@@ -49,10 +52,12 @@ import {
   buildFoodPaymentLink,
   sendBookingPaymentNotifications,
 } from '@/lib/sendBookingPaymentNotifications';
-import { resolveBookingPaymentFields, needsPaymentLink } from '@/lib/foodPaymentUtils';
+import { resolveBookingPaymentFields, needsPaymentLink, needsCollectPaymentTask, isOfflinePaidTiming } from '@/lib/foodPaymentUtils';
+import { normalizePaymentTiming } from '@/lib/foodPaymentConstants';
 import { useFoodSlotAttachments } from '@/hooks/useFoodSlotAttachments';
 import { sendFoodBookingAcknowledgement } from '@/lib/sendFoodBookingAcknowledgement';
 import { sendAdminFoodBookingStaffNotify } from '@/lib/sendAdminFoodBookingStaffNotify';
+import { useCreateTask } from '@/hooks/useTasks';
 import { sendFoodReceiptThankYou } from '@/lib/sendFoodReceiptThankYou';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -132,18 +137,22 @@ export function MultiSlotBookingDialog({
   const [purposeEdited, setPurposeEdited] = useState(false);
   const [additionalNotes, setAdditionalNotes] = useState<string>('');
   const [personName, setPersonName] = useState<string>('');
+  const [isOutsideFoodBooking, setIsOutsideFoodBooking] = useState(false);
   const [outsideMealType, setOutsideMealType] = useState<OutsideMealType>('Breakfast');
   const [paymentState, setPaymentState] = useState<FoodBookingPaymentState>({
-    paymentMode: 'NEFT',
-    cashStatus: 'FULLY_PENDING',
+    timing: 'PAID',
+    paymentMode: 'Cash',
+    payNowStatus: 'FULLY_PAID',
     amountReceived: '',
+    neftReference: '',
     chequeNumber: '',
     bankName: '',
     chequeImageUrl: '',
   });
   const { uploadChequeImage, uploading: chequeUploading } = useFoodSlotAttachments();
-  const [useManualAmount, setUseManualAmount] = useState(false);
-  const [manualAmount, setManualAmount] = useState<string>('');
+  const createTask = useCreateTask();
+  const [useAdditionalAmount, setUseAdditionalAmount] = useState(false);
+  const [additionalAmount, setAdditionalAmount] = useState<string>('');
   const [refreshmentOptIn, setRefreshmentOptIn] = useState<Map<string, boolean>>(new Map());
 
   // Per-slot details (used when different for each)
@@ -187,17 +196,20 @@ export function MultiSlotBookingDialog({
       setPurposeEdited(false);
       setAdditionalNotes('');
       setPersonName('');
+      setIsOutsideFoodBooking(false);
       setOutsideMealType('Breakfast');
       setPaymentState({
-        paymentMode: 'NEFT',
-        cashStatus: 'FULLY_PENDING',
+        timing: 'PAID',
+        paymentMode: 'Cash',
+        payNowStatus: 'FULLY_PAID',
         amountReceived: '',
+        neftReference: '',
         chequeNumber: '',
         bankName: '',
         chequeImageUrl: '',
       });
-      setUseManualAmount(false);
-      setManualAmount('');
+      setUseAdditionalAmount(false);
+      setAdditionalAmount('');
       setRefreshmentOptIn(new Map());
       setShowNewDonor(false);
       setNewDonor({ name: '', phone: '', address: '', pan_number: '', aadhar_number: '', email: '' });
@@ -209,8 +221,9 @@ export function MultiSlotBookingDialog({
     }
   }, [open, preSelectedDonor]);
 
-  // Calculate total based on slot pricing
+  // Calculate total based on slot pricing (not used for Outside Food bookings)
   const calculatedTotal = useMemo(() => {
+    if (isOutsideFoodBooking) return 0;
     return selectedSlots.reduce((sum, slot) => {
       let total = sum + (priceMap[slot.timeSlot] ?? 0);
       const key = `${slot.date}-${slot.homeId}-${slot.timeSlot}`;
@@ -219,18 +232,27 @@ export function MultiSlotBookingDialog({
       }
       return total;
     }, 0);
-  }, [selectedSlots, priceMap, refreshmentOptIn]);
+  }, [selectedSlots, priceMap, refreshmentOptIn, isOutsideFoodBooking]);
 
-  const hasOutsideFoodSlot = useMemo(
-    () => selectedSlots.some((slot) => slot.timeSlot === 'OUTSIDE_FOOD'),
-    [selectedSlots],
-  );
+  const additionalAmountValue = useMemo(() => {
+    if (isOutsideFoodBooking || !useAdditionalAmount || !additionalAmount.trim()) return 0;
+    const parsed = parseFloat(additionalAmount);
+    if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+    return parsed;
+  }, [useAdditionalAmount, additionalAmount, isOutsideFoodBooking]);
 
-  const effectiveAmount = useManualAmount && manualAmount
-    ? parseFloat(manualAmount) || 0
-    : calculatedTotal;
+  const effectiveAmount = calculatedTotal + additionalAmountValue;
 
   const refreshmentPrice = priceMap.REFRESHMENTS ?? 30;
+
+  const mealTypeForSlot = (slot: SelectedSlot, fallback?: OutsideMealType): OutsideMealType => {
+    if (isOutsideFoodBooking) return outsideMealTypeForTimeSlot(slot.timeSlot);
+    if (slot.timeSlot === 'OUTSIDE_FOOD') return fallback || outsideMealType;
+    return outsideMealTypeForTimeSlot(slot.timeSlot);
+  };
+
+  const bookingTimeSlot = (slot: SelectedSlot): FoodTimeSlot =>
+    isOutsideFoodBooking ? 'OUTSIDE_FOOD' : slot.timeSlot;
 
   const toggleRefreshmentOptIn = (key: string, checked: boolean) => {
     setRefreshmentOptIn((prev) => {
@@ -256,8 +278,15 @@ export function MultiSlotBookingDialog({
         meal_type: string | null;
       };
     }>,
-  ) =>
-    appendRefreshmentBookingSlots(
+  ) => {
+    if (isOutsideFoodBooking) {
+      return mapped.map((slot) => ({
+        ...slot,
+        timeSlot: 'OUTSIDE_FOOD' as FoodTimeSlot,
+        slotAmount: 0,
+      }));
+    }
+    return appendRefreshmentBookingSlots(
       mapped.map((slot) => ({
         ...slot,
         slotAmount: priceMap[slot.timeSlot] ?? 0,
@@ -265,6 +294,7 @@ export function MultiSlotBookingDialog({
       refreshmentOptIn,
       refreshmentPrice,
     );
+  };
 
   const buildPurposeForSlot = (
     slot: SelectedSlot,
@@ -275,21 +305,44 @@ export function MultiSlotBookingDialog({
   ) =>
     buildStaffFoodPurpose({
       homeName: slot.homeName,
-      timeSlot: slot.timeSlot,
-      outsideMealType: slot.timeSlot === 'OUTSIDE_FOOD' ? outsideMeal : undefined,
+      timeSlot: bookingTimeSlot(slot),
+      outsideMealType:
+        isOutsideFoodBooking || slot.timeSlot === 'OUTSIDE_FOOD'
+          ? mealTypeForSlot(slot, outsideMeal)
+          : undefined,
       occasion: occasionValue,
       customOccasion: customOccasionValue,
       personName: personNameValue,
       eventDate: slot.date,
     });
 
-  // Auto-generate purpose for same-for-all mode
+  const buildPurposeForAllSlots = (
+    occasionValue: string,
+    customOccasionValue: string,
+    personNameValue: string,
+    outsideMeal?: OutsideMealType,
+  ) =>
+    buildStaffFoodPurposeForSlots({
+      slots: selectedSlots.map((slot) => ({
+        homeName: slot.homeName,
+        timeSlot: bookingTimeSlot(slot),
+        outsideMealType:
+          isOutsideFoodBooking || slot.timeSlot === 'OUTSIDE_FOOD'
+            ? mealTypeForSlot(slot, outsideMeal)
+            : undefined,
+        eventDate: slot.date,
+      })),
+      occasion: occasionValue,
+      customOccasion: customOccasionValue,
+      personName: personNameValue,
+    });
+
+  // Auto-generate purpose for same-for-all mode (all selected homes / meals / dates)
   useEffect(() => {
     if (step !== 'same' || purposeEdited || !occasion) return;
-    const firstSlot = selectedSlots[0];
-    if (!firstSlot) return;
+    if (selectedSlots.length === 0) return;
     setPurpose(
-      buildPurposeForSlot(firstSlot, occasion, customOccasion, personName, outsideMealType),
+      buildPurposeForAllSlots(occasion, customOccasion, personName, outsideMealType),
     );
   }, [
     step,
@@ -299,6 +352,7 @@ export function MultiSlotBookingDialog({
     outsideMealType,
     selectedSlots,
     purposeEdited,
+    isOutsideFoodBooking,
   ]);
 
   const updateSlotDetails = (
@@ -379,31 +433,47 @@ export function MultiSlotBookingDialog({
       }
     }
 
-    const paymentFields = resolveBookingPaymentFields({
-      mode: paymentState.paymentMode,
-      totalAmount: effectiveAmount,
-      cashStatus: paymentState.cashStatus,
-      amountReceived: parseFloat(paymentState.amountReceived) || 0,
-    });
+    const paymentFields = isOutsideFoodBooking
+      ? {
+          payment_status: 'FULLY_PAID' as const,
+          payment_mode: null as string | null,
+          amount_paid: 0,
+        }
+      : resolveBookingPaymentFields({
+          timing: paymentState.timing,
+          mode: paymentState.paymentMode,
+          totalAmount: effectiveAmount,
+          payNowStatus: paymentState.payNowStatus,
+          amountReceived: parseFloat(paymentState.amountReceived) || 0,
+        });
 
-    if (
-      paymentState.paymentMode === 'Cash' &&
-      paymentState.cashStatus === 'PARTIALLY_PAID' &&
-      (parseFloat(paymentState.amountReceived) <= 0 ||
-        parseFloat(paymentState.amountReceived) >= effectiveAmount)
-    ) {
-      toast.error('Enter a valid partial amount received (less than total)');
-      return;
-    }
-
-    if (paymentState.paymentMode === 'Cheque') {
-      if (!paymentState.chequeNumber.trim() || !paymentState.bankName.trim()) {
-        toast.error('Cheque number and bank name are required');
+    if (!isOutsideFoodBooking) {
+      if (
+        isOfflinePaidTiming(paymentState.timing) &&
+        paymentState.payNowStatus === 'PARTIALLY_PAID' &&
+        (parseFloat(paymentState.amountReceived) <= 0 ||
+          parseFloat(paymentState.amountReceived) >= effectiveAmount)
+      ) {
+        toast.error('Enter a valid partial amount received (less than total)');
         return;
       }
-      if (!paymentState.chequeImageUrl) {
-        toast.error('Please upload a cheque image');
-        return;
+
+      if (isOfflinePaidTiming(paymentState.timing) && paymentState.paymentMode === 'NEFT') {
+        if (!paymentState.neftReference.trim()) {
+          toast.error('NEFT reference number is required');
+          return;
+        }
+      }
+
+      if (isOfflinePaidTiming(paymentState.timing) && paymentState.paymentMode === 'Cheque') {
+        if (!paymentState.chequeNumber.trim() || !paymentState.bankName.trim()) {
+          toast.error('Cheque number and bank name are required');
+          return;
+        }
+        if (!paymentState.chequeImageUrl) {
+          toast.error('Please upload a cheque image');
+          return;
+        }
       }
     }
 
@@ -421,17 +491,15 @@ export function MultiSlotBookingDialog({
             phone: newDonor.phone,
           }
         : undefined);
+    // Always create a donation for paid / payable bookings so receipts and payment links work
     const shouldCreateDonation =
-      effectiveAmount > 0 &&
-      needsPaymentLink({
-        mode: paymentState.paymentMode,
-        payment_status: normalizedPayment,
-        totalAmount: effectiveAmount,
-      });
+      !isOutsideFoodBooking && effectiveAmount > 0 && Boolean(effectiveDonorId);
 
     if (shouldCreateDonation && donor) {
       try {
         const homeId = selectedSlots[0]?.homeId;
+        const isFullyPaidOffline =
+          isOfflinePaidTiming(paymentState.timing) && normalizedPayment === 'FULLY_PAID';
         const { data: insertedDonation, error } = await supabase
           .from('donations')
           .insert({
@@ -440,9 +508,9 @@ export function MultiSlotBookingDialog({
             trust_id: trustId,
             amount_pledged: effectiveAmount,
             sponsorship_type: 'ONE_TIME' as const,
-            payment_mode: paymentState.paymentMode === 'NEFT' ? 'offline' : 'offline',
+            payment_mode: normalizePaymentTiming(paymentState.timing) !== 'PAID' ? 'online' : 'offline',
             start_date: selectedSlots[0]?.date || format(new Date(), 'yyyy-MM-dd'),
-            status: 'PLEDGED' as const,
+            status: isFullyPaidOffline ? ('COMPLETED' as const) : ('PLEDGED' as const),
           })
           .select('id')
           .single();
@@ -450,18 +518,47 @@ export function MultiSlotBookingDialog({
         donationId = insertedDonation?.id || null;
       } catch (err) {
         console.error('Failed to create donation for payment link:', err);
+        toast.error('Could not create donation record — payment link / receipt may be unavailable');
       }
     }
 
     const sharedPaymentData = {
       payment_status: normalizedPayment,
-      payment_mode: paymentFields.payment_mode,
-      amount_paid: paymentFields.amount_paid,
+      payment_mode: isOutsideFoodBooking ? null : paymentFields.payment_mode,
+      amount_paid: isOutsideFoodBooking ? 0 : paymentFields.amount_paid,
       donation_id: donationId,
-      cheque_number: paymentState.paymentMode === 'Cheque' ? paymentState.chequeNumber.trim() : null,
-      bank_name: paymentState.paymentMode === 'Cheque' ? paymentState.bankName.trim() : null,
-      cheque_image_url: paymentState.paymentMode === 'Cheque' ? paymentState.chequeImageUrl : null,
-      cheque_status: paymentState.paymentMode === 'Cheque' ? 'PENDING' : null,
+      payment_reference:
+        !isOutsideFoodBooking &&
+        isOfflinePaidTiming(paymentState.timing) &&
+        paymentState.paymentMode === 'NEFT'
+          ? paymentState.neftReference.trim()
+          : null,
+      cheque_number:
+        !isOutsideFoodBooking &&
+        isOfflinePaidTiming(paymentState.timing) &&
+        paymentState.paymentMode === 'Cheque'
+          ? paymentState.chequeNumber.trim()
+          : null,
+      bank_name:
+        !isOutsideFoodBooking &&
+        isOfflinePaidTiming(paymentState.timing) &&
+        paymentState.paymentMode === 'Cheque'
+          ? paymentState.bankName.trim()
+          : null,
+      cheque_image_url:
+        !isOutsideFoodBooking &&
+        isOfflinePaidTiming(paymentState.timing) &&
+        paymentState.paymentMode === 'Cheque'
+          ? paymentState.chequeImageUrl
+          : null,
+      cheque_status:
+        !isOutsideFoodBooking &&
+        isOfflinePaidTiming(paymentState.timing) &&
+        paymentState.paymentMode === 'Cheque'
+          ? paymentState.payNowStatus === 'FULLY_PAID'
+            ? 'CLEARED'
+            : 'PENDING'
+          : null,
     };
     let bookedSlots: Array<{ id?: string }> = [];
 
@@ -473,13 +570,12 @@ export function MultiSlotBookingDialog({
             date: slot.date,
             homeId: slot.homeId,
             homeName: slot.homeName,
-            timeSlot: slot.timeSlot,
+            timeSlot: bookingTimeSlot(slot),
             existingSlotId: slot.existingSlotId,
             individualDetails: {
               reason: purposeEdited
                 ? purpose
-                : buildPurposeForSlot(
-                    slot,
+                : buildPurposeForAllSlots(
                     occasion,
                     customOccasion,
                     personName,
@@ -488,19 +584,31 @@ export function MultiSlotBookingDialog({
               sponsor_for: sharedOccasion,
               note: additionalNotes,
               donate_on_behalf_of: personName || null,
-              meal_type: slot.timeSlot === 'OUTSIDE_FOOD' ? outsideMealType : null,
+              meal_type: isOutsideFoodBooking
+                ? mealTypeForSlot(slot)
+                : slot.timeSlot === 'OUTSIDE_FOOD'
+                  ? outsideMealType
+                  : null,
             },
           })),
         ),
         bookingData: {
           donor_id: effectiveDonorId,
-          reason: purpose,
+          reason:
+            purposeEdited
+              ? purpose
+              : buildPurposeForAllSlots(
+                  occasion,
+                  customOccasion,
+                  personName,
+                  outsideMealType,
+                ),
           sponsor_for: sharedOccasion,
           note: additionalNotes,
-          amount: effectiveAmount,
+          amount: isOutsideFoodBooking ? 0 : effectiveAmount,
           ...sharedPaymentData,
           donate_on_behalf_of: personName || null,
-          meal_type: hasOutsideFoodSlot ? outsideMealType : null,
+          meal_type: null,
         },
         trustId,
         useIndividualDetails: true,
@@ -518,7 +626,7 @@ export function MultiSlotBookingDialog({
               date: slot.date,
               homeId: slot.homeId,
               homeName: slot.homeName,
-              timeSlot: slot.timeSlot,
+              timeSlot: bookingTimeSlot(slot),
               existingSlotId: slot.existingSlotId,
               individualDetails: details
                 ? {
@@ -526,8 +634,11 @@ export function MultiSlotBookingDialog({
                     sponsor_for: occasionLabel,
                     note: details.additionalNotes,
                     donate_on_behalf_of: details.personName || null,
-                    meal_type:
-                      slot.timeSlot === 'OUTSIDE_FOOD' ? details.outsideMealType : null,
+                    meal_type: isOutsideFoodBooking
+                      ? mealTypeForSlot(slot)
+                      : slot.timeSlot === 'OUTSIDE_FOOD'
+                        ? details.outsideMealType
+                        : null,
                   }
                 : undefined,
             };
@@ -538,7 +649,7 @@ export function MultiSlotBookingDialog({
           reason: '',
           sponsor_for: '',
           note: '',
-          amount: effectiveAmount,
+          amount: isOutsideFoodBooking ? 0 : effectiveAmount,
           ...sharedPaymentData,
           donate_on_behalf_of: null,
         },
@@ -571,7 +682,7 @@ export function MultiSlotBookingDialog({
         }
       }
 
-      if (normalizedPayment === 'FULLY_PAID') {
+      if (!isOutsideFoodBooking && normalizedPayment === 'FULLY_PAID') {
         try {
           const receiptResult = await sendFoodReceiptThankYou(bookedSlotIds);
           if (receiptResult?.count) {
@@ -584,11 +695,39 @@ export function MultiSlotBookingDialog({
       }
     }
 
-    if (donationId && donor && paymentState.paymentMode === 'NEFT') {
+    if (
+      donationId &&
+      donor &&
+      needsPaymentLink({
+        timing: paymentState.timing,
+        payment_status: normalizedPayment,
+        totalAmount: effectiveAmount,
+      })
+    ) {
       try {
         const slotSummary = selectedSlots
-          .map((s) => `${format(new Date(s.date), 'dd MMM yyyy')} - ${TIME_SLOT_LABELS[s.timeSlot]}`)
-          .join(', ');
+          .map(
+            (s) =>
+              `${format(new Date(s.date), 'dd MMM yyyy')} — ${s.homeName} — ${TIME_SLOT_LABELS[s.timeSlot]}`,
+          )
+          .join('\n');
+        const mealBreakupMap = new Map<string, { label: string; qty: number; unit: number }>();
+        for (const s of selectedSlots) {
+          const label = TIME_SLOT_LABELS[bookingTimeSlot(s)] || TIME_SLOT_LABELS[s.timeSlot];
+          const unit = priceMap[s.timeSlot] ?? priceMap[bookingTimeSlot(s)] ?? 0;
+          const key = `${label}|${unit}`;
+          const existing = mealBreakupMap.get(key);
+          if (existing) existing.qty += 1;
+          else mealBreakupMap.set(key, { label, qty: 1, unit });
+        }
+        const breakupLines = [...mealBreakupMap.values()].map((g) => {
+          const lineTotal = g.unit * g.qty;
+          return g.unit > 0
+            ? `${g.label} ₹${g.unit.toLocaleString('en-IN')} × ${g.qty} = ₹${lineTotal.toLocaleString('en-IN')}`
+            : `${g.label} × ${g.qty}`;
+        });
+        const homeNames = [...new Set(selectedSlots.map((s) => s.homeName).filter(Boolean))].join(', ');
+        const dates = [...new Set(selectedSlots.map((s) => format(new Date(s.date), 'dd MMM yyyy')))].join(', ');
 
         await sendBookingPaymentNotifications({
           donorEmail: donor.email,
@@ -596,19 +735,67 @@ export function MultiSlotBookingDialog({
           donorName: donor.name,
           donationId,
           amount: effectiveAmount,
-          homeName: selectedSlots[0]?.homeName || 'Project',
-          eventDescription: `Food Sponsorship (${slotSummary})`,
-          date: selectedSlots[0]?.date || format(new Date(), 'dd MMM yyyy'),
+          homeName: homeNames || 'Project',
+          eventDescription: `Food Sponsorship:\n${slotSummary}\n\nEvent breakup:\n${breakupLines.join('\n')}\nTotal: ₹${effectiveAmount.toLocaleString('en-IN')}/-`,
+          date: dates,
+          useAskEvaTemplate: true,
         });
+        toast.success(
+          (normalizePaymentTiming(paymentState.timing) === 'YET_TO_PAY')
+            ? 'Booking saved. Payment link sent to donor.'
+            : 'Booking saved. Balance payment link sent to donor.',
+        );
       } catch (notifyErr) {
         console.error('Failed to send payment notifications:', notifyErr);
+        toast.error('Booking saved, but payment link notifications failed');
       }
     }
 
-    if (openPayPage && donationId) {
+    if (
+      user?.id &&
+      needsCollectPaymentTask({
+        timing: paymentState.timing,
+        payment_status: normalizedPayment,
+        totalAmount: effectiveAmount,
+      })
+    ) {
+      try {
+        const earliest = selectedSlots
+          .map((s) => s.date)
+          .sort()[0];
+        let dueDate = earliest || format(new Date(), 'yyyy-MM-dd');
+        try {
+          const parsed = startOfDay(parseISO(dueDate));
+          if (isBefore(parsed, startOfDay(new Date()))) {
+            dueDate = format(addDays(new Date(), 3), 'yyyy-MM-dd');
+          }
+        } catch {
+          dueDate = format(addDays(new Date(), 3), 'yyyy-MM-dd');
+        }
+        const balance = Math.max(0, effectiveAmount - (paymentFields.amount_paid || 0));
+        const donorLabel = donor?.name || 'Donor';
+        await createTask.mutateAsync({
+          title: `Collect food payment – ${donorLabel} – ${earliest || 'booking'}`,
+          description:
+            (normalizePaymentTiming(paymentState.timing) === 'YET_TO_PAY')
+              ? `Yet to Pay booking. Full amount ₹${effectiveAmount.toLocaleString('en-IN')} pending. Donation: ${donationId || 'n/a'}.`
+              : `Partially paid ₹${paymentFields.amount_paid.toLocaleString('en-IN')}; balance due ₹${balance.toLocaleString('en-IN')}. Donation: ${donationId || 'n/a'}.`,
+          assigned_to: user.id,
+          assigned_by: user.id,
+          priority: 'high',
+          due_date: dueDate,
+          trust_id: trustId,
+          home_id: selectedSlots[0]?.homeId,
+          related_donor_id: effectiveDonorId || undefined,
+        });
+      } catch (taskErr) {
+        console.error('Failed to create collect-payment task:', taskErr);
+        toast.error('Booking saved, but follow-up task could not be created');
+      }
+    }
+
+    if ((openPayPage || normalizePaymentTiming(paymentState.timing) === 'PAY_NOW') && donationId) {
       window.open(buildFoodPaymentLink(donationId), '_blank', 'noopener,noreferrer');
-    } else if (donationId && paymentState.paymentMode === 'NEFT') {
-      toast.success('Booking saved. Payment link sent to donor.');
     }
 
     onSuccess();
@@ -637,6 +824,15 @@ export function MultiSlotBookingDialog({
     (showNewDonor && !!newDonor.name.trim() && !!newDonor.phone.trim());
 
   const isValidPayment = useMemo(() => {
+    if (isOutsideFoodBooking) return true;
+    if (normalizePaymentTiming(paymentState.timing) !== 'PAID') return true;
+    if (paymentState.payNowStatus === 'PARTIALLY_PAID') {
+      const received = parseFloat(paymentState.amountReceived);
+      if (!(received > 0 && received < effectiveAmount)) return false;
+    }
+    if (paymentState.paymentMode === 'NEFT') {
+      return !!paymentState.neftReference.trim();
+    }
     if (paymentState.paymentMode === 'Cheque') {
       return (
         !!paymentState.chequeNumber.trim() &&
@@ -644,12 +840,8 @@ export function MultiSlotBookingDialog({
         !!paymentState.chequeImageUrl
       );
     }
-    if (paymentState.paymentMode === 'Cash' && paymentState.cashStatus === 'PARTIALLY_PAID') {
-      const received = parseFloat(paymentState.amountReceived);
-      return received > 0 && received < effectiveAmount;
-    }
     return true;
-  }, [paymentState, effectiveAmount]);
+  }, [paymentState, effectiveAmount, isOutsideFoodBooking]);
 
   const handleChequeUpload = async (file: File) => {
     const url = await uploadChequeImage(
@@ -685,24 +877,83 @@ export function MultiSlotBookingDialog({
               <div className="bg-muted/50 rounded-lg p-3 max-h-40 overflow-y-auto">
                 <div className="space-y-1 text-sm">
                   {selectedSlots.map((slot, idx) => (
-                    <div key={idx} className="flex justify-between items-center">
+                    <div key={idx} className="flex justify-between items-center gap-2">
                       <span>
-                        {format(new Date(slot.date), 'dd MMM yyyy')} - {slot.homeName} - {slotPurposeLabel(slot, slot.timeSlot === 'OUTSIDE_FOOD' ? outsideMealType : undefined)}
+                        {format(new Date(slot.date), 'dd MMM yyyy')} - {slot.homeName} -{' '}
+                        {isOutsideFoodBooking
+                          ? `Outside Food (${mealTypeForSlot(slot)})`
+                          : slotPurposeLabel(
+                              slot,
+                              slot.timeSlot === 'OUTSIDE_FOOD' ? outsideMealType : undefined,
+                            )}
                       </span>
-                      <span className="text-muted-foreground flex items-center">
-                        <IndianRupee className="h-3 w-3" />
-                        {(priceMap[slot.timeSlot] ?? 0).toLocaleString('en-IN')}
-                      </span>
+                      {!isOutsideFoodBooking && (
+                        <span className="text-muted-foreground flex items-center shrink-0">
+                          <IndianRupee className="h-3 w-3" />
+                          {(priceMap[slot.timeSlot] ?? 0).toLocaleString('en-IN')}
+                        </span>
+                      )}
                     </div>
                   ))}
                 </div>
               </div>
-              <div className="flex justify-between items-center font-medium pt-2">
-                <span>Total Amount</span>
-                <span className="flex items-center text-lg">
-                  <IndianRupee className="h-4 w-4" />
-                  {calculatedTotal.toLocaleString('en-IN')}
-                </span>
+              {!isOutsideFoodBooking && (
+                <div className="space-y-1 pt-2">
+                  <div className="flex justify-between items-center font-medium">
+                    <span>Calculated total</span>
+                    <span className="flex items-center text-lg">
+                      <IndianRupee className="h-4 w-4" />
+                      {calculatedTotal.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  {additionalAmountValue > 0 && (
+                    <div className="flex justify-between items-center text-sm text-muted-foreground">
+                      <span>Additional amount</span>
+                      <span className="flex items-center">
+                        + <IndianRupee className="h-3 w-3 ml-0.5" />
+                        {additionalAmountValue.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                  {additionalAmountValue > 0 && (
+                    <div className="flex justify-between items-center font-medium border-t pt-1">
+                      <span>Payable total</span>
+                      <span className="flex items-center text-lg">
+                        <IndianRupee className="h-4 w-4" />
+                        {effectiveAmount.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+              {isOutsideFoodBooking && (
+                <p className="text-xs text-muted-foreground pt-1">
+                  Outside Food — donor brings and serves. No fee or payment required.
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-start space-x-2 rounded-lg border border-border p-3">
+              <Checkbox
+                id="outside-food-booking"
+                checked={isOutsideFoodBooking}
+                onCheckedChange={(checked) => {
+                  setIsOutsideFoodBooking(checked === true);
+                  setPurposeEdited(false);
+                  if (checked === true) {
+                    setUseAdditionalAmount(false);
+                    setAdditionalAmount('');
+                    setRefreshmentOptIn(new Map());
+                  }
+                }}
+              />
+              <div className="space-y-0.5">
+                <Label htmlFor="outside-food-booking" className="text-sm font-medium cursor-pointer">
+                  Outside Food
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Donor brings and serves food. Amount and payment steps are skipped.
+                </p>
               </div>
             </div>
 
@@ -850,30 +1101,6 @@ export function MultiSlotBookingDialog({
             {/* Step 2a: Same for all - Show single form */}
             {step === 'same' && (
               <>
-                {hasOutsideFoodSlot && (
-                  <div className="space-y-2">
-                    <Label>Outside Food — Meal Type *</Label>
-                    <Select
-                      value={outsideMealType}
-                      onValueChange={(val) => {
-                        setOutsideMealType(val as OutsideMealType);
-                        setPurposeEdited(false);
-                      }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select meal type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {OUTSIDE_MEAL_TYPES.map((meal) => (
-                          <SelectItem key={meal} value={meal}>
-                            {meal}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
                 <div className="space-y-2">
                   <Label>Person Name (if applicable)</Label>
                   <Input
@@ -933,7 +1160,7 @@ export function MultiSlotBookingDialog({
                     rows={3}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Auto-generated from home, meal, occasion, and person name. You can edit before saving.
+                    Auto-generated from all selected homes, meals, and dates, plus occasion and person name. You can edit before saving.
                   </p>
                 </div>
 
@@ -949,65 +1176,85 @@ export function MultiSlotBookingDialog({
 
                 <Separator />
 
-                {/* Amount */}
-                <div className="space-y-3">
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="manual-amount"
-                      checked={useManualAmount}
-                      onCheckedChange={(checked) => setUseManualAmount(checked === true)}
-                    />
-                    <Label htmlFor="manual-amount" className="text-sm">
-                      Enter custom amount (override calculated total)
-                    </Label>
-                  </div>
-                  {useManualAmount && (
-                    <div className="flex items-center gap-2">
-                      <IndianRupee className="h-4 w-4 text-muted-foreground" />
-                      <Input
-                        type="number"
-                        placeholder="Enter amount"
-                        value={manualAmount}
-                        onChange={(e) => setManualAmount(e.target.value)}
-                        className="max-w-[200px]"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {selectedSlots.some((slot) => canOfferRefreshmentOptIn(slot.timeSlot)) && (
-                  <div className="space-y-3">
-                    <Label>Optional refreshments</Label>
-                    {selectedSlots
-                      .filter((slot) => canOfferRefreshmentOptIn(slot.timeSlot))
-                      .map((slot) => {
-                        const key = `${slot.date}-${slot.homeId}-${slot.timeSlot}`;
-                        return (
-                          <div key={key} className="space-y-1">
-                            <p className="text-xs text-muted-foreground">
-                              {format(new Date(slot.date), 'dd MMM yyyy')} · {slot.homeName} ·{' '}
-                              {TIME_SLOT_LABELS[slot.timeSlot]}
-                            </p>
-                            <FoodRefreshmentOptIn
-                              timeSlot={slot.timeSlot}
-                              checked={refreshmentOptIn.get(key) === true}
-                              onCheckedChange={(checked) => toggleRefreshmentOptIn(key, checked)}
-                              price={refreshmentPrice}
-                              idPrefix={key}
+                {!isOutsideFoodBooking && (
+                  <>
+                    {/* Amount */}
+                    <div className="space-y-3">
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="manual-amount"
+                          checked={useAdditionalAmount}
+                          onCheckedChange={(checked) => setUseAdditionalAmount(checked === true)}
+                        />
+                        <Label htmlFor="manual-amount" className="text-sm">
+                          Add additional amount
+                        </Label>
+                      </div>
+                      {useAdditionalAmount && (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <IndianRupee className="h-4 w-4 text-muted-foreground" />
+                            <Input
+                              type="number"
+                              min={0}
+                              step="1"
+                              placeholder="Extra contribution"
+                              value={additionalAmount}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === '') {
+                                  setAdditionalAmount('');
+                                  return;
+                                }
+                                const n = Number(raw);
+                                if (!Number.isFinite(n) || n < 0) return;
+                                setAdditionalAmount(raw);
+                              }}
+                              className="max-w-[200px]"
                             />
                           </div>
-                        );
-                      })}
-                  </div>
-                )}
+                          <p className="text-xs text-muted-foreground">
+                            Added on top of the calculated total. Donors can contribute more, not less.
+                          </p>
+                        </div>
+                      )}
+                    </div>
 
-                <FoodBookingPaymentSection
-                  effectiveAmount={effectiveAmount}
-                  state={paymentState}
-                  onChange={(patch) => setPaymentState((prev) => ({ ...prev, ...patch }))}
-                  onChequeFileSelect={handleChequeUpload}
-                  chequeUploading={chequeUploading}
-                />
+                    {selectedSlots.some((slot) => canOfferRefreshmentOptIn(slot.timeSlot)) && (
+                      <div className="space-y-3">
+                        <Label>Optional refreshments</Label>
+                        {selectedSlots
+                          .filter((slot) => canOfferRefreshmentOptIn(slot.timeSlot))
+                          .map((slot) => {
+                            const key = `${slot.date}-${slot.homeId}-${slot.timeSlot}`;
+                            return (
+                              <div key={key} className="space-y-1">
+                                <p className="text-xs text-muted-foreground">
+                                  {format(new Date(slot.date), 'dd MMM yyyy')} · {slot.homeName} ·{' '}
+                                  {TIME_SLOT_LABELS[slot.timeSlot]}
+                                </p>
+                                <FoodRefreshmentOptIn
+                                  timeSlot={slot.timeSlot}
+                                  checked={refreshmentOptIn.get(key) === true}
+                                  onCheckedChange={(checked) => toggleRefreshmentOptIn(key, checked)}
+                                  price={refreshmentPrice}
+                                  idPrefix={key}
+                                />
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+
+                    <FoodBookingPaymentSection
+                      effectiveAmount={effectiveAmount}
+                      state={paymentState}
+                      onChange={(patch) => setPaymentState((prev) => ({ ...prev, ...patch }))}
+                      onChequeFileSelect={handleChequeUpload}
+                      chequeUploading={chequeUploading}
+                    />
+                  </>
+                )}
               </>
             )}
 
@@ -1031,7 +1278,6 @@ export function MultiSlotBookingDialog({
                       details.customOccasion,
                     );
                     const isComplete = !!occasionLabel && !!details.purpose.trim();
-                    const isOutsideFood = slot.timeSlot === 'OUTSIDE_FOOD';
 
                     return (
                       <AccordionItem key={key} value={key}>
@@ -1045,34 +1291,13 @@ export function MultiSlotBookingDialog({
                             </span>
                             <span>
                               {format(new Date(slot.date), 'dd MMM')} - {slot.homeName} -{' '}
-                              {slotPurposeLabel(slot, isOutsideFood ? details.outsideMealType : undefined)}
+                              {isOutsideFoodBooking
+                                ? `Outside Food (${mealTypeForSlot(slot)})`
+                                : slotPurposeLabel(slot)}
                             </span>
                           </div>
                         </AccordionTrigger>
                         <AccordionContent className="space-y-4 pt-2">
-                          {isOutsideFood && (
-                            <div className="space-y-2">
-                              <Label>Outside Food — Meal Type *</Label>
-                              <Select
-                                value={details.outsideMealType}
-                                onValueChange={(val) =>
-                                  updateSlotDetails(key, 'outsideMealType', val)
-                                }
-                              >
-                                <SelectTrigger>
-                                  <SelectValue placeholder="Select meal type" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {OUTSIDE_MEAL_TYPES.map((meal) => (
-                                    <SelectItem key={meal} value={meal}>
-                                      {meal}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          )}
-
                           <div className="space-y-2">
                             <Label>Person Name (if applicable)</Label>
                             <Input
@@ -1160,66 +1385,86 @@ export function MultiSlotBookingDialog({
 
                 <Separator />
 
-                {/* Amount - shared */}
-                <div className="space-y-3">
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="manual-amount-diff"
-                      checked={useManualAmount}
-                      onCheckedChange={(checked) => setUseManualAmount(checked === true)}
-                    />
-                    <Label htmlFor="manual-amount-diff" className="text-sm">
-                      Enter custom amount (override calculated total)
-                    </Label>
-                  </div>
-                  {useManualAmount && (
-                    <div className="flex items-center gap-2">
-                      <IndianRupee className="h-4 w-4 text-muted-foreground" />
-                      <Input
-                        type="number"
-                        placeholder="Enter amount"
-                        value={manualAmount}
-                        onChange={(e) => setManualAmount(e.target.value)}
-                        className="max-w-[200px]"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {selectedSlots.some((slot) => canOfferRefreshmentOptIn(slot.timeSlot)) && (
-                  <div className="space-y-3">
-                    <Label>Optional refreshments</Label>
-                    {selectedSlots
-                      .filter((slot) => canOfferRefreshmentOptIn(slot.timeSlot))
-                      .map((slot) => {
-                        const key = `${slot.date}-${slot.homeId}-${slot.timeSlot}`;
-                        return (
-                          <div key={key} className="space-y-1">
-                            <p className="text-xs text-muted-foreground">
-                              {format(new Date(slot.date), 'dd MMM yyyy')} · {slot.homeName} ·{' '}
-                              {TIME_SLOT_LABELS[slot.timeSlot]}
-                            </p>
-                            <FoodRefreshmentOptIn
-                              timeSlot={slot.timeSlot}
-                              checked={refreshmentOptIn.get(key) === true}
-                              onCheckedChange={(checked) => toggleRefreshmentOptIn(key, checked)}
-                              price={refreshmentPrice}
-                              idPrefix={`diff-${key}`}
+                {!isOutsideFoodBooking && (
+                  <>
+                    {/* Amount - shared */}
+                    <div className="space-y-3">
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="manual-amount-diff"
+                          checked={useAdditionalAmount}
+                          onCheckedChange={(checked) => setUseAdditionalAmount(checked === true)}
+                        />
+                        <Label htmlFor="manual-amount-diff" className="text-sm">
+                          Add additional amount
+                        </Label>
+                      </div>
+                      {useAdditionalAmount && (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <IndianRupee className="h-4 w-4 text-muted-foreground" />
+                            <Input
+                              type="number"
+                              min={0}
+                              step="1"
+                              placeholder="Extra contribution"
+                              value={additionalAmount}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                if (raw === '') {
+                                  setAdditionalAmount('');
+                                  return;
+                                }
+                                const n = Number(raw);
+                                if (!Number.isFinite(n) || n < 0) return;
+                                setAdditionalAmount(raw);
+                              }}
+                              className="max-w-[200px]"
                             />
                           </div>
-                        );
-                      })}
-                  </div>
-                )}
+                          <p className="text-xs text-muted-foreground">
+                            Added on top of the calculated total. Donors can contribute more, not less.
+                          </p>
+                        </div>
+                      )}
+                    </div>
 
-                <FoodBookingPaymentSection
-                  effectiveAmount={effectiveAmount}
-                  state={paymentState}
-                  onChange={(patch) => setPaymentState((prev) => ({ ...prev, ...patch }))}
-                  onChequeFileSelect={handleChequeUpload}
-                  chequeUploading={chequeUploading}
-                  idPrefix="diff"
-                />
+                    {selectedSlots.some((slot) => canOfferRefreshmentOptIn(slot.timeSlot)) && (
+                      <div className="space-y-3">
+                        <Label>Optional refreshments</Label>
+                        {selectedSlots
+                          .filter((slot) => canOfferRefreshmentOptIn(slot.timeSlot))
+                          .map((slot) => {
+                            const key = `${slot.date}-${slot.homeId}-${slot.timeSlot}`;
+                            return (
+                              <div key={key} className="space-y-1">
+                                <p className="text-xs text-muted-foreground">
+                                  {format(new Date(slot.date), 'dd MMM yyyy')} · {slot.homeName} ·{' '}
+                                  {TIME_SLOT_LABELS[slot.timeSlot]}
+                                </p>
+                                <FoodRefreshmentOptIn
+                                  timeSlot={slot.timeSlot}
+                                  checked={refreshmentOptIn.get(key) === true}
+                                  onCheckedChange={(checked) => toggleRefreshmentOptIn(key, checked)}
+                                  price={refreshmentPrice}
+                                  idPrefix={`diff-${key}`}
+                                />
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+
+                    <FoodBookingPaymentSection
+                      effectiveAmount={effectiveAmount}
+                      state={paymentState}
+                      onChange={(patch) => setPaymentState((prev) => ({ ...prev, ...patch }))}
+                      onChequeFileSelect={handleChequeUpload}
+                      chequeUploading={chequeUploading}
+                      idPrefix="diff"
+                    />
+                  </>
+                )}
               </>
             )}
           </div>
@@ -1239,29 +1484,15 @@ export function MultiSlotBookingDialog({
               Continue
             </Button>
           ) : (
-            <>
-              {paymentState.paymentMode === 'NEFT' && effectiveAmount > 0 && (
-                <Button
-                  variant="secondary"
-                  onClick={() => handleSubmit(true)}
-                  disabled={!isValid || bulkBookMutation.isPending || createDonor.isPending}
-                >
-                  {(bulkBookMutation.isPending || createDonor.isPending) && (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  )}
-                  Pay Now
-                </Button>
+            <Button
+              onClick={() => handleSubmit(false)}
+              disabled={!isValid || bulkBookMutation.isPending || createDonor.isPending}
+            >
+              {(bulkBookMutation.isPending || createDonor.isPending) && (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
               )}
-              <Button
-                onClick={() => handleSubmit(false)}
-                disabled={!isValid || bulkBookMutation.isPending || createDonor.isPending}
-              >
-                {(bulkBookMutation.isPending || createDonor.isPending) && (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                )}
-                Confirm Booking ({selectedSlots.length} slot{selectedSlots.length > 1 ? 's' : ''})
-              </Button>
-            </>
+              Confirm Booking ({selectedSlots.length} slot{selectedSlots.length > 1 ? 's' : ''})
+            </Button>
           )}
         </DialogFooter>
       </DialogContent>

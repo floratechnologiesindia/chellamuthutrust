@@ -20,9 +20,9 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        VITE_API_URL: ${VITE_API_URL:-https://api.msctrustcrm.com/api}
-        VITE_DONOR_PORTAL_URL: ${VITE_DONOR_PORTAL_URL:-https://donor.msctrustcrm.com}
-        VITE_APP_PORTAL_URL: ${VITE_APP_PORTAL_URL:-https://app.msctrustcrm.com}
+        VITE_API_URL: ${VITE_API_URL:-https://api.msctrust.org/api}
+        VITE_DONOR_PORTAL_URL: ${VITE_DONOR_PORTAL_URL:-https://donor.msctrust.org}
+        VITE_APP_PORTAL_URL: ${VITE_APP_PORTAL_URL:-https://crm.msctrust.org}
         VITE_WEBSITE_URL: ${VITE_WEBSITE_URL:-https://msctrust.org}
         VITE_RAZORPAY_KEY_ID: ${VITE_RAZORPAY_KEY_ID:-}
         VITE_SHOW_DEV_OTP: ${VITE_SHOW_DEV_OTP:-false}
@@ -37,9 +37,9 @@ services:
       MONGODB_URI: mongodb://mongo:27017/chellamuthu
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
-      CLIENT_URL: ${CLIENT_URL:-https://donor.msctrustcrm.com,https://app.msctrustcrm.com}
+      CLIENT_URL: ${CLIENT_URL:-https://donor.msctrust.org,https://crm.msctrust.org,https://donor.msctrustcrm.com,https://app.msctrustcrm.com}
       UPLOAD_DIR: /app/uploads
-      PUBLIC_UPLOAD_URL: ${PUBLIC_UPLOAD_URL:-https://api.msctrustcrm.com/uploads}
+      PUBLIC_UPLOAD_URL: ${PUBLIC_UPLOAD_URL:-https://api.msctrust.org/uploads}
       RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
       RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
@@ -47,6 +47,11 @@ services:
       GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
       WATI_API_ENDPOINT: ${WATI_API_ENDPOINT:-}
       WATI_ACCESS_TOKEN: ${WATI_ACCESS_TOKEN:-}
+      ASKEVA_TOKEN: ${ASKEVA_TOKEN:-}
+      ASKEVA_BASE_URL: ${ASKEVA_BASE_URL:-https://backend.askeva.io/v1/message/send-message}
+      ASKEVA_OTP_TEMPLATE: ${ASKEVA_OTP_TEMPLATE:-otp_login}
+      ASKEVA_THANK_YOU_TEMPLATE: ${ASKEVA_THANK_YOU_TEMPLATE:-thank_you_letter}
+      ASKEVA_TEMPLATE_LANG: ${ASKEVA_TEMPLATE_LANG:-en}
       SHOW_DEV_OTP: ${SHOW_DEV_OTP:-false}
       MANUAL_PAYMENTS: ${MANUAL_PAYMENTS:-false}
     volumes:

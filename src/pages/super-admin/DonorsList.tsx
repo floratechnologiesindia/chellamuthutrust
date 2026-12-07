@@ -49,14 +49,22 @@ const DonorsList = () => {
   const [bulkUploadOpen, setBulkUploadOpen] = useState(false);
   const getCategoryBadge = (category: string | null) => {
     switch (category) {
+      case 'regular_monthly':
       case 'monthly':
-        return <Badge className="bg-green-100 text-green-700 border-green-200 hover:bg-green-100">Monthly</Badge>;
+        return <Badge className="bg-green-100 text-green-700 border-green-200 hover:bg-green-100">Monthly Regular</Badge>;
+      case 'regular_annual':
       case 'yearly':
-        return <Badge className="bg-purple-100 text-purple-700 border-purple-200 hover:bg-purple-100">Yearly</Badge>;
+        return <Badge className="bg-purple-100 text-purple-700 border-purple-200 hover:bg-purple-100">Regular (Annual)</Badge>;
+      case 'new_donor':
       case 'public':
-        return <Badge className="bg-orange-100 text-orange-700 border-orange-200 hover:bg-orange-100">Public</Badge>;
+        return <Badge className="bg-orange-100 text-orange-700 border-orange-200 hover:bg-orange-100">New Donor</Badge>;
+      case 'csr_regular':
       case 'csr':
-        return <Badge className="bg-red-100 text-red-700 border-red-200 hover:bg-red-100">CSR</Badge>;
+        return <Badge className="bg-red-100 text-red-700 border-red-200 hover:bg-red-100">CSR Regular</Badge>;
+      case 'csr_new':
+        return <Badge className="bg-pink-100 text-pink-700 border-pink-200 hover:bg-pink-100">CSR New</Badge>;
+      case 'corpus':
+        return <Badge className="bg-blue-100 text-blue-700 border-blue-200 hover:bg-blue-100">Corpus</Badge>;
       default:
         return <Badge variant="secondary">Uncategorized</Badge>;
     }
@@ -72,7 +80,7 @@ const DonorsList = () => {
   const filteredDonors = donors?.filter((donor: DonorWithStats) => {
     const matchesSearch = 
       donor.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      donor.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (donor.email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       donor.phone?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       donor.organization?.toLowerCase().includes(searchQuery.toLowerCase());
     
@@ -99,7 +107,7 @@ const DonorsList = () => {
   const totalDonors = donors?.length || 0;
   const activeDonors = donors?.filter(d => d.status === 'active').length || 0;
   const totalDonationsAmount = donors?.reduce((sum, d) => sum + d.total_donations_amount, 0) || 0;
-  const monthlyDonors = donors?.filter(d => d.donor_category === 'monthly').length || 0;
+  const monthlyDonors = donors?.filter(d => d.donor_category === 'regular_monthly' || d.donor_category === 'monthly').length || 0;
 
   if (error) {
     return (
@@ -209,15 +217,17 @@ const DonorsList = () => {
                 />
               </div>
               <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                <SelectTrigger className="w-[180px]">
-                  <SelectValue placeholder="Category" />
+                <SelectTrigger className="w-[220px]">
+                  <SelectValue placeholder="Donor Type" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Categories</SelectItem>
-                  <SelectItem value="monthly">Monthly</SelectItem>
-                  <SelectItem value="yearly">Yearly</SelectItem>
-                  <SelectItem value="public">Public</SelectItem>
-                  <SelectItem value="csr">CSR</SelectItem>
+                  <SelectItem value="all">All Types</SelectItem>
+                  <SelectItem value="regular_annual">Regular Donor (Annual)</SelectItem>
+                  <SelectItem value="regular_monthly">Monthly Regular Donor</SelectItem>
+                  <SelectItem value="new_donor">New Donor</SelectItem>
+                  <SelectItem value="csr_regular">CSR / Institutions (Regular)</SelectItem>
+                  <SelectItem value="csr_new">CSR / Institutions (New)</SelectItem>
+                  <SelectItem value="corpus">Corpus</SelectItem>
                 </SelectContent>
               </Select>
               <Select value={statusFilter} onValueChange={setStatusFilter}>

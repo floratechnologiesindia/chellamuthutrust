@@ -127,6 +127,7 @@ export async function notifyDonorFoodSlotPaymentSuccess(
   donorId: string,
   slot: IFoodSlot,
   amountPaid: number,
+  options?: { skipThankYou?: boolean },
 ) {
   const homeName = await getHomeName(slot.home_id);
   const label = timeSlotLabel(slot.time_slot, slot.meal_type);
@@ -151,7 +152,17 @@ export async function notifyDonorFoodSlotPaymentSuccess(
     try {
       await deliverFoodReceiptThankYou(slot._id);
     } catch (err) {
-      console.error('[food-payment-success] receipt/thank-you failed:', err);
+      console.error('[food-payment-success] receipt failed:', err);
+    }
+  }
+
+  if (!options?.skipThankYou) {
+    try {
+      const { deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
+      const previousPaid = Math.max(0, Number(slot.amount_paid ?? 0) - Number(amountPaid || 0));
+      await deliverFoodSlotThankYou(slot, { paymentAmount: amountPaid, previousPaid });
+    } catch (err) {
+      console.error('[food-payment-success] thank-you letter failed:', err);
     }
   }
 

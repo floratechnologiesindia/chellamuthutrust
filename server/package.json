@@ -9,10 +9,12 @@
     "start": "node dist/index.js",
     "seed": "tsx src/scripts/seed.ts",
     "seed:fresh": "tsx src/scripts/seed.ts --fresh",
+    "ensure-staff-accounts": "tsx src/scripts/ensure-staff-accounts.ts",
     "dedupe-food-slots": "tsx src/scripts/dedupe-food-slots.ts",
     "migrate-project-assignments": "tsx src/scripts/migrate-project-assignments.ts",
     "migrate-food-recurring-day-of-month": "tsx src/scripts/migrate-food-recurring-day-of-month.ts",
     "migrate-food-payment-status": "tsx src/scripts/migrate-food-payment-status.ts",
+    "migrate-crm-client-fixes": "tsx src/scripts/migrate-crm-client-fixes.ts",
     "test:food-flows": "tsx src/scripts/test-food-flows.ts",
     "verify-project-assignments": "tsx src/scripts/verify-project-assignments.ts",
     "clear-placeholder-emails": "tsx src/scripts/clear-placeholder-emails.ts"
@@ -27,6 +29,7 @@
     "multer": "^1.4.5-lts.1",
     "node-cron": "^3.0.3",
     "nodemailer": "^6.9.16",
+    "pdf-lib": "^1.17.1",
     "uuid": "^11.0.3",
     "xlsx": "^0.18.5"
   },

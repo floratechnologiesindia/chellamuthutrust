@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { format } from 'date-fns';
 import { CalendarIcon, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/popover';
 import { useToast } from '@/hooks/use-toast';
 import { useCreateCorpusFund } from '@/hooks/useCorpusFund';
-import { useTrusts } from '@/hooks/useHomes';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { amountToWords, formatDate } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 
@@ -48,7 +48,7 @@ export function CorpusFundForm({
   showTrustSelector = true,
 }: CorpusFundFormProps) {
   const { toast } = useToast();
-  const { data: trusts } = useTrusts();
+  const { trusts, defaultTrustId, isSingleTrust } = useSoleTrust();
   const createCorpusFund = useCreateCorpusFund();
 
   const [formData, setFormData] = useState({
@@ -64,6 +64,13 @@ export function CorpusFundForm({
     reference_number: '',
     declaration_agreed: false,
   });
+
+  useEffect(() => {
+    const nextId = initialTrustId || defaultTrustId;
+    if (nextId && !formData.trust_id) {
+      setFormData((prev) => ({ ...prev, trust_id: nextId }));
+    }
+  }, [initialTrustId, defaultTrustId, formData.trust_id]);
 
   const amountInWords = useMemo(() => {
     const amt = parseFloat(formData.amount);
@@ -114,7 +121,7 @@ export function CorpusFundForm({
       
       // Reset form
       setFormData({
-        trust_id: initialTrustId || '',
+        trust_id: initialTrustId || defaultTrustId || '',
         donor_name: '',
         amount: '',
         contribution_date: new Date(),
@@ -133,9 +140,11 @@ export function CorpusFundForm({
     }
   };
 
+  const showSelector = showTrustSelector && !isSingleTrust;
+
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      {showTrustSelector && (
+      {showSelector && (
         <div className="space-y-2">
           <Label>Trust *</Label>
           <Select
@@ -146,7 +155,7 @@ export function CorpusFundForm({
               <SelectValue placeholder="Select trust" />
             </SelectTrigger>
             <SelectContent>
-              {trusts?.map((trust) => (
+              {trusts.map((trust) => (
                 <SelectItem key={trust.id} value={trust.id}>
                   {trust.name}
                 </SelectItem>

@@ -35,6 +35,7 @@ import {
   paymentReminderLabel,
   PAYMENT_REMINDER_MIN_DAYS,
 } from '@/lib/foodPaymentReminderUtils';
+import { buildFoodPaymentLink } from '@/lib/sendBookingPaymentNotifications';
 
 const TIME_LABELS = FOOD_TIME_SLOT_LABELS;
 
@@ -77,9 +78,7 @@ function SlotList({
     <div className="space-y-3">
       {slots.map((slot) => {
         const pay = normalizePaymentStatus(slot.payment_status, slot.status);
-        const paymentLink = slot.donation_id
-          ? `${window.location.origin}/pay?donationId=${slot.donation_id}`
-          : null;
+        const paymentLink = slot.donation_id ? buildFoodPaymentLink(slot.donation_id) : null;
         return (
           <Card key={slot.id}>
             <CardContent className="py-4 space-y-3">
@@ -282,7 +281,7 @@ const WardenFoodSponsorships = () => {
               <p className="text-sm text-muted-foreground">{home.name}</p>
               <h1 className="text-3xl font-display font-bold">Food Sponsorships</h1>
               <p className="text-muted-foreground">
-                Multi-slot booking for donors — including Outside Food (donor brings and serves)
+                Multi-slot booking for donors — mark Outside Food in the booking dialog when the donor brings and serves
               </p>
             </div>
 
@@ -356,11 +355,11 @@ const WardenFoodSponsorships = () => {
                   if (!open) setMediaSlot(null);
                 }}
                 slot={mediaSlot}
-                onSubmit={async ({ notes, photoUrls, videoUrls }) => {
+                onSubmit={async ({ notes, photoUrls, mediaLink }) => {
                   await submitEventMedia.mutateAsync({
                     slotId: mediaSlot.id,
                     photos: photoUrls,
-                    videos: videoUrls,
+                    mediaLink,
                     notes,
                   });
                 }}

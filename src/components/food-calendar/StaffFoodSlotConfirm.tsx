@@ -10,8 +10,7 @@ import { computeBalanceDue } from '@/lib/foodPaymentUtils';
 import {
   FOOD_BOOKING_PAYMENT_MODES,
   FOOD_BOOKING_PAYMENT_MODE_LABELS,
-  CASH_PAYMENT_STATUSES,
-  type FoodBookingPaymentMode,
+  PAY_NOW_PAYMENT_STATUSES,
 } from '@/lib/foodPaymentConstants';
 
 interface StaffFoodSlotConfirmProps {
@@ -23,7 +22,7 @@ interface StaffFoodSlotConfirmProps {
 
 export function StaffFoodSlotConfirm({ slotId, requestId, amount, onConfirmed }: StaffFoodSlotConfirmProps) {
   const confirm = useConfirmFoodSlotBooking();
-  const [paymentMode, setPaymentMode] = useState<FoodBookingPaymentMode>('Cash');
+  const [paymentMode, setPaymentMode] = useState<'NEFT' | 'Cash' | 'Cheque'>('Cash');
   const [cashStatus, setCashStatus] = useState<FoodSlotPaymentStatus>('FULLY_PAID');
   const [amountPaid, setAmountPaid] = useState(amount?.toString() ?? '');
 
@@ -37,7 +36,9 @@ export function StaffFoodSlotConfirm({ slotId, requestId, amount, onConfirmed }:
   const resolvedStatus: FoodSlotPaymentStatus =
     paymentMode === 'NEFT' || paymentMode === 'Cheque'
       ? 'FULLY_PENDING'
-      : cashStatus;
+      : cashStatus === 'PARTIALLY_PAID'
+        ? 'PARTIALLY_PAID'
+        : 'FULLY_PAID';
 
   const handleConfirm = () => {
     confirm.mutate(
@@ -63,7 +64,7 @@ export function StaffFoodSlotConfirm({ slotId, requestId, amount, onConfirmed }:
 
       <div className="space-y-2">
         <Label>Payment mode</Label>
-        <Select value={paymentMode} onValueChange={(v) => setPaymentMode(v as FoodBookingPaymentMode)}>
+        <Select value={paymentMode} onValueChange={(v) => setPaymentMode(v as 'NEFT' | 'Cash' | 'Cheque')}>
           <SelectTrigger>
             <SelectValue />
           </SelectTrigger>
@@ -86,13 +87,9 @@ export function StaffFoodSlotConfirm({ slotId, requestId, amount, onConfirmed }:
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {CASH_PAYMENT_STATUSES.map((status) => (
+                {PAY_NOW_PAYMENT_STATUSES.map((status) => (
                   <SelectItem key={status} value={status}>
-                    {status === 'FULLY_PAID'
-                      ? 'Fully Paid'
-                      : status === 'PARTIALLY_PAID'
-                        ? 'Partially Paid'
-                        : 'Pending'}
+                    {status === 'FULLY_PAID' ? 'Fully Paid' : 'Partially Paid'}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -21,24 +21,59 @@ export const FOOD_SUBCATEGORIES = [
 ];
 
 export const HOME_TYPES = [
-  { key: 'children_home', label: 'Children Home', description: 'Home for children', icon: 'Baby' },
-  { key: 'old_age_home', label: 'Old Age Home', description: 'Home for elderly residents', icon: 'Heart' },
-  { key: 'mixed', label: 'Mixed', description: 'Home for both children and elderly', icon: 'Users' },
-  { key: 'special_children', label: 'Special Children', description: 'Home for children with special needs', icon: 'Heart' },
-  { key: 'others', label: 'Others', description: 'Other types of homes', icon: 'Home' },
+  { key: 'special_children', label: 'Special Children', description: 'Home for special children', icon: 'Heart' },
+  {
+    key: 'adolescents_id',
+    label: 'Intellectually challenged Adolescent Teens',
+    description: 'Home for intellectually challenged adolescent teens',
+    icon: 'Users',
+  },
+  {
+    key: 'homeless_mi',
+    label: 'Homeless Persons Affected with mental Illness',
+    description: 'Care for homeless persons affected with mental illness',
+    icon: 'Home',
+  },
+  {
+    key: 'mi_adult',
+    label: 'Persons affected with Mental illness',
+    description: 'Residential care for persons affected with mental illness',
+    icon: 'Home',
+  },
+  {
+    key: 'women_suicide_loss',
+    label: 'Women affected by Suicide loss',
+    description: 'Support for women affected by suicide loss',
+    icon: 'Heart',
+  },
+  {
+    key: 'vocational_mi',
+    label: 'Vocational training for persons affected with mental illness',
+    description: 'Vocational training for persons affected with mental illness',
+    icon: 'Briefcase',
+  },
+  {
+    key: 'awareness_mh',
+    label: 'Awareness on Mental Health & Services',
+    description: 'Awareness programmes on mental health and services',
+    icon: 'Megaphone',
+  },
 ];
 
+/** Donor Type (stored in user.donor_category). Category UI removed — type is the single field. */
 export const DONOR_CATEGORIES = [
-  { key: 'monthly', label: 'Monthly Donor', description: 'Donors who contribute on a monthly basis', color: 'green' },
-  { key: 'yearly', label: 'Yearly Donor', description: 'Donors who contribute annually', color: 'purple' },
-  { key: 'public', label: 'Public Donor', description: 'General public donors', color: 'orange' },
-  { key: 'csr', label: 'CSR', description: 'Corporate Social Responsibility donors', color: 'red' },
+  { key: 'regular_annual', label: 'Regular Donor (Annual)', description: 'Regular annual donors', color: 'purple' },
+  { key: 'regular_monthly', label: 'Monthly Regular Donor', description: 'Regular monthly donors', color: 'green' },
+  { key: 'new_donor', label: 'New Donor', description: 'First-time / new donors', color: 'orange' },
+  { key: 'csr_regular', label: 'CSR / Institutions (Regular)', description: 'Regular CSR and institutional donors', color: 'red' },
+  { key: 'csr_new', label: 'CSR / Institutions (New)', description: 'New CSR and institutional donors', color: 'pink' },
+  { key: 'corpus', label: 'Corpus', description: 'Corpus fund donors', color: 'blue' },
 ];
 
 export const RELIGIONS = [
-  { key: 'hinduism', label: 'Hinduism' },
+  { key: 'hindu', label: 'Hindu' },
   { key: 'islam', label: 'Islam' },
-  { key: 'christianity', label: 'Christianity' },
+  { key: 'christian', label: 'Christian' },
   { key: 'sikhism', label: 'Sikhism' },
   { key: 'buddhism', label: 'Buddhism' },
   { key: 'jainism', label: 'Jainism' },
@@ -69,10 +104,11 @@ export const TRUST = {
 export const HOMES = [
   {
     name: 'Sunshine Children Home',
-    type: 'children_home',
-    description: 'A nurturing home providing care, education, and support for children in need.',
+    type: 'adolescents_id',
+    description: 'A nurturing home providing care, education, and support for adolescents with ID.',
     address: 'Madurai',
     city: 'Madurai',
+    district: 'Madurai',
     state: 'Tamil Nadu',
     pincode: '625001',
     capacity_children_male: 25,
@@ -81,10 +117,11 @@ export const HOMES = [
   },
   {
     name: 'Home for Mentally Ill - Madurai',
-    type: 'others',
+    type: 'mi_adult',
     description: 'Residential care and rehabilitation for adults with mental illness.',
     address: 'Madurai',
     city: 'Madurai',
+    district: 'Madurai',
     state: 'Tamil Nadu',
     pincode: '625001',
     capacity_elderly_male: 30,
@@ -97,6 +134,7 @@ export const HOMES = [
     description: 'Special education and care for children with developmental needs.',
     address: 'Madurai',
     city: 'Madurai',
+    district: 'Madurai',
     state: 'Tamil Nadu',
     pincode: '625001',
     capacity_children_male: 15,
@@ -105,10 +143,13 @@ export const HOMES = [
   },
 ] as const;
 
+export const SUPERADMIN_EMAIL = 'superadmin@msctrust.org';
+export const ADMIN_EMAIL = 'admin@msctrust.org';
+
 /** Dev/staging accounts — change passwords before production */
 export const SEED_USERS = [
-  { email: 'superadmin@chellamuthu.local', name: 'Super Admin', role: 'super_admin' as const },
-  { email: 'admin@chellamuthu.local', name: 'Trust Admin', role: 'admin' as const, assignTrust: true },
+  { email: SUPERADMIN_EMAIL, name: 'Super Admin', role: 'super_admin' as const },
+  { email: ADMIN_EMAIL, name: 'Trust Admin', role: 'admin' as const, assignTrust: true },
   { email: 'finance@chellamuthu.local', name: 'Finance Officer', role: 'finance' as const, assignTrust: true },
   { email: 'employee@chellamuthu.local', name: 'Staff Member', role: 'employee' as const, assignTrust: true },
   { email: 'warden@chellamuthu.local', name: 'Priya Lakshmi', role: 'warden' as const, assignHome: 0 },
@@ -117,7 +158,7 @@ export const SEED_USERS = [
     name: 'Sample Donor',
     role: 'donor' as const,
     phone: '9876543210',
-    donor_category: 'monthly' as const,
+    donor_category: 'regular_monthly' as const,
     city: 'Madurai',
     state: 'Tamil Nadu',
   },
@@ -126,7 +167,7 @@ export const SEED_USERS = [
     name: 'Priya Krishnan',
     role: 'donor' as const,
     phone: '9876543211',
-    donor_category: 'yearly' as const,
+    donor_category: 'regular_annual' as const,
     city: 'Chennai',
     state: 'Tamil Nadu',
   },
@@ -135,7 +176,7 @@ export const SEED_USERS = [
     name: 'Rajesh Kumar',
     role: 'donor' as const,
     phone: '9876543212',
-    donor_category: 'csr' as const,
+    donor_category: 'csr_regular' as const,
     organization: 'TechCorp India Pvt Ltd',
     city: 'Bengaluru',
     state: 'Karnataka',
@@ -309,7 +350,7 @@ export const TASK_TEMPLATES = [
   {
     title: 'Review pending need approvals',
     description: 'Approve infrastructure repair need submitted by social worker.',
-    assigneeEmail: 'admin@chellamuthu.local',
+    assigneeEmail: ADMIN_EMAIL,
     daysUntilDue: -1,
     priority: 'high',
     status: 'OPEN',

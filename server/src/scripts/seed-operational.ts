@@ -6,7 +6,7 @@ import {
   KindDonation, CorpusFundContribution, FoodSlot, FoodSlotPricing, BankTransaction,
 } from '../models/Finance.js';
 import {
-  SEED_RESIDENTS, EXTRA_SUBCATEGORIES, NEED_TEMPLATES, TASK_TEMPLATES,
+  ADMIN_EMAIL, SEED_RESIDENTS, EXTRA_SUBCATEGORIES, NEED_TEMPLATES, TASK_TEMPLATES,
   NOTIFICATION_TEMPLATES, KIND_DONATION_TEMPLATES, CORPUS_TEMPLATES, BANK_TRANSACTION_TEMPLATES,
 } from './seed-data.js';
 
@@ -242,7 +242,7 @@ export async function seedTasks(
   trustId: string,
   users: Map<string, IdDoc>,
 ) {
-  const admin = users.get('admin@chellamuthu.local')!;
+  const admin = users.get(ADMIN_EMAIL)!;
 
   const tasks = await Task.insertMany(
     TASK_TEMPLATES.map((t) => {

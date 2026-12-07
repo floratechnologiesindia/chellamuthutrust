@@ -29,7 +29,7 @@ else
   exit 1
 fi
 
-ADMIN_TOKEN=$(login admin@chellamuthu.local) || true
+ADMIN_TOKEN=$(login admin@msctrust.org) || true
 WARDEN_TOKEN=$(login warden@chellamuthu.local) || true
 DONOR_TOKEN=$(login donor@chellamuthu.local) || true
 

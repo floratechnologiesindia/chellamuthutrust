@@ -7,7 +7,7 @@ import { Category, Subcategory } from '../models/Operations.js';
 import { FoodSlotPricing } from '../models/Finance.js';
 import {
   SEED_PASSWORD, CATEGORIES, FOOD_SUBCATEGORIES, HOME_TYPES, DONOR_CATEGORIES,
-  RELIGIONS, FOOD_SLOT_PRICING, TRUST, HOMES, SEED_USERS,
+  RELIGIONS, FOOD_SLOT_PRICING, TRUST, HOMES, SEED_USERS, ADMIN_EMAIL,
 } from './seed-data.js';
 import {
   seedExtraSubcategories, seedResidents, seedNeeds, seedFoodSlots,
@@ -128,7 +128,7 @@ export async function runSeed(fresh = false) {
     }
   }
 
-  const admin = userMap.get('admin@chellamuthu.local')!;
+  const admin = userMap.get(ADMIN_EMAIL)!;
   const donor = userMap.get('donor@chellamuthu.local')!;
 
   console.log(`  ✓ ${createdUsers.length} users`);

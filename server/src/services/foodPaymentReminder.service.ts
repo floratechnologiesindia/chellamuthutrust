@@ -10,6 +10,7 @@ import {
 } from './donorNotification.service.js';
 import { normalizePaymentStatus } from './foodSlotPaymentNormalize.js';
 import { buildDetailFromSlot } from './foodSponsorshipAcknowledgement.service.js';
+import { donorPortalBaseUrl } from '../utils/portalUrls.js';
 
 const TRUST_NAME = 'M.S. Chellamuthu Trust and Research Foundation';
 export const PAYMENT_REMINDER_MIN_DAYS = 7;
@@ -147,7 +148,7 @@ export async function sendFoodSlotPaymentReminder(
 
   let paymentLink: string | null = null;
   if (slot.donation_id) {
-    const base = process.env.PUBLIC_APP_URL || process.env.FRONTEND_URL || 'https://donor.msctrustcrm.com';
+    const base = process.env.PUBLIC_APP_URL || process.env.FRONTEND_URL || donorPortalBaseUrl();
     paymentLink = `${base.replace(/\/$/, '')}/pay?donationId=${slot.donation_id}`;
   }
 

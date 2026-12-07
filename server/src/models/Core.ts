@@ -17,7 +17,8 @@ const trustSchema = new Schema<ITrust>({
 export const Trust = mongoose.model<ITrust>('Trust', trustSchema);
 
 export interface IHome {
-  _id: string; trust_id: string; name: string; type: string; description?: string; address: string; city: string; state: string;
+  _id: string; trust_id: string; name: string; type: string; description?: string; address: string; city: string;
+  district?: string; state: string;
   country: string; pincode: string; capacity_children_male?: number; capacity_children_female?: number;
   capacity_elderly_male?: number; capacity_elderly_female?: number; primary_warden_id?: string; image_url?: string;
   year_established?: number; supported_by?: string; contact_details?: string; facilities?: string;
@@ -27,7 +28,8 @@ export interface IHome {
 const homeSchema = new Schema<IHome>({
   _id: uuidField, trust_id: { type: String, required: true, index: true }, name: { type: String, required: true },
   type: { type: String, required: true }, description: String, address: { type: String, required: true },
-  city: { type: String, required: true }, state: { type: String, required: true }, country: { type: String, default: 'India' },
+  city: { type: String, required: true }, district: String, state: { type: String, required: true },
+  country: { type: String, default: 'India' },
   pincode: { type: String, required: true }, capacity_children_male: Number, capacity_children_female: Number,
   capacity_elderly_male: Number, capacity_elderly_female: Number, primary_warden_id: String, image_url: String,
   year_established: Number, supported_by: String, contact_details: String, facilities: String,

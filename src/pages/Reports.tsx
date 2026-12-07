@@ -80,6 +80,8 @@ import {
 import { WorkDonePhotoGallery } from '@/components/reports/WorkDonePhotoGallery';
 import { FoodEventMediaPendingList } from '@/components/reports/FoodEventMediaPendingList';
 import { FoodEventMediaApprovedList } from '@/components/reports/FoodEventMediaApprovedList';
+import { NeedEventMediaPendingList } from '@/components/reports/NeedEventMediaPendingList';
+import { NeedEventMediaApprovedList } from '@/components/reports/NeedEventMediaApprovedList';
 import { RecentCompletedItems, type CompletedItemData } from '@/components/reports/RecentCompletedItems';
 import { SendToDonorDialog, type SelectedWorkItem } from '@/components/reports/SendToDonorDialog';
 import { supabase } from '@/integrations/supabase/client';
@@ -351,17 +353,19 @@ const Reports = () => {
         <Card className="mb-6">
           <CardContent className="p-4">
             <div className="grid md:grid-cols-3 gap-4">
-              <Select value={trustFilter} onValueChange={setTrustFilter}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Filter by Trust" />
-                </SelectTrigger>
-                <SelectContent className="max-h-60">
-                  <SelectItem value="all">All Trusts</SelectItem>
-                  {trusts.map(trust => (
-                    <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {trusts.length > 1 && (
+                <Select value={trustFilter} onValueChange={setTrustFilter}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Filter by Trust" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    <SelectItem value="all">All Trusts</SelectItem>
+                    {trusts.map(trust => (
+                      <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <Select value={homeFilter} onValueChange={setHomeFilter}>
                 <SelectTrigger>
                   <SelectValue placeholder="Filter by Project" />
@@ -1111,6 +1115,10 @@ const Reports = () => {
             <FoodEventMediaPendingList />
 
             <FoodEventMediaApprovedList />
+
+            <NeedEventMediaPendingList />
+
+            <NeedEventMediaApprovedList />
 
             <RecentCompletedItems
               foodSlots={completedFoodSlots}

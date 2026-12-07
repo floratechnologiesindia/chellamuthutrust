@@ -19,6 +19,7 @@ import { KindDonation, CorpusFundContribution, FoodSlot, FoodSlotBookingRequest,
 import { HomeEvent, CaseStudy } from './models/HomeContent.js';
 import { migratePaidFoodSlots, ensureOutsideFoodPricing } from './services/foodSlot.service.js';
 import { startDonorNotificationCron } from './services/donorNotification.cron.js';
+import { startEventMediaPurgeCron } from './services/eventMediaPurge.cron.js';
 import {
   notifyDonorsOfNewNeed,
   notifyDonorsOfNeedFulfilled,
@@ -26,10 +27,16 @@ import {
 } from './services/donorNotification.service.js';
 import { asyncHandler } from './middleware/asyncHandler.js';
 import { razorpayWebhookHandler } from './routes/razorpay.webhook.js';
+import { PRODUCTION_PORTAL_ORIGINS } from './utils/portalUrls.js';
 
 const app = express();
 
-const allowedOrigins = env.clientUrl.split(',').map((o) => o.trim()).filter(Boolean);
+const allowedOrigins = [
+  ...new Set([
+    ...env.clientUrl.split(',').map((o) => o.trim()).filter(Boolean),
+    ...PRODUCTION_PORTAL_ORIGINS,
+  ]),
+];
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.includes(origin)) {
@@ -88,10 +95,15 @@ app.use('/api/needs', createResourceRouter({
   name: 'needs',
   model: Need,
   filterFields: ['home_id', 'trust_id', 'category_id', 'status', 'date', 'help_mode', 'donation_mode'],
-  defaultSort: { date: -1 },
+  defaultSort: { sort_order: 1 },
   wardenHomeScoped: true,
   afterCreate: async (doc) => {
-    if (doc.status === 'OPEN' || !doc.status) {
+    // Do not notify donors on create — requirements default to hidden until shown.
+  },
+  afterUpdate: async (doc, previous) => {
+    const nowVisible = String(doc.approval_status || '').toUpperCase() === 'APPROVED';
+    const wasVisible = String(previous.approval_status || '').toUpperCase() === 'APPROVED';
+    if (nowVisible && !wasVisible && (doc.status === 'OPEN' || doc.status === 'PARTIAL' || !doc.status)) {
       await notifyDonorsOfNewNeed(
         String(doc.id),
         String(doc.home_id),
@@ -99,8 +111,6 @@ app.use('/api/needs', createResourceRouter({
         doc.required_amount != null ? Number(doc.required_amount) : undefined,
       );
     }
-  },
-  afterUpdate: async (doc, previous) => {
     if (doc.status === 'COMPLETED' && previous.status !== 'COMPLETED') {
       await notifyDonorsOfNeedFulfilled(
         String(doc.id),
@@ -154,6 +164,15 @@ app.use('/api/kind_donations', createResourceRouter({
       const { recalculateNeedProgress } = await import('./services/needProgress.service.js');
       await recalculateNeedProgress(String(doc.need_id));
     }
+    const status = String(doc.status || '').toUpperCase();
+    if (['RECEIVED', 'VERIFIED'].includes(status) && !doc.thank_you_sent_at) {
+      try {
+        const { deliverKindDonationThankYouNote } = await import('./services/thankYouNote.service.js');
+        await deliverKindDonationThankYouNote(String(doc.id || doc._id));
+      } catch (err) {
+        console.error('Kind donation thank-you delivery failed:', err);
+      }
+    }
   },
   afterUpdate: async (doc) => {
     if (doc.need_id) {
@@ -163,16 +182,50 @@ app.use('/api/kind_donations', createResourceRouter({
     const status = String(doc.status || '').toUpperCase();
     if (['RECEIVED', 'VERIFIED'].includes(status) && !doc.thank_you_sent_at) {
       try {
-        const { deliverKindDonationThankYou } = await import('./services/kindDonationThankYou.service.js');
-        await deliverKindDonationThankYou(String(doc._id));
+        const { deliverKindDonationThankYouNote } = await import('./services/thankYouNote.service.js');
+        await deliverKindDonationThankYouNote(String(doc.id || doc._id));
       } catch (err) {
         console.error('Kind donation thank-you delivery failed:', err);
       }
     }
   },
 }));
-app.use('/api/corpus_fund_contributions', createResourceRouter({ name: 'corpus_fund_contributions', model: CorpusFundContribution, filterFields: ['donor_id', 'trust_id'], defaultSort: { contribution_date: -1 } }));
-app.use('/api/food_slots', createResourceRouter({ name: 'food_slots', model: FoodSlot, filterFields: ['home_id', 'trust_id', 'donor_id', 'date', 'status'], defaultSort: { date: 1 }, wardenHomeScoped: true }));
+app.use('/api/corpus_fund_contributions', createResourceRouter({
+  name: 'corpus_fund_contributions',
+  model: CorpusFundContribution,
+  filterFields: ['donor_id', 'trust_id'],
+  defaultSort: { contribution_date: -1 },
+  afterCreate: async (doc) => {
+    try {
+      const { deliverCorpusThankYou } = await import('./services/thankYouNote.service.js');
+      await deliverCorpusThankYou(String(doc.id || doc._id));
+    } catch (err) {
+      console.error('Corpus thank-you delivery failed:', err);
+    }
+  },
+}));
+app.use('/api/food_slots', createResourceRouter({
+  name: 'food_slots',
+  model: FoodSlot,
+  filterFields: ['home_id', 'trust_id', 'donor_id', 'date', 'status'],
+  defaultSort: { date: 1 },
+  wardenHomeScoped: true,
+  afterUpdate: async (doc, previous) => {
+    try {
+      const { foodSlotPaymentBecameThankable, deliverFoodSlotThankYou } = await import('./services/thankYouNote.service.js');
+      if (!foodSlotPaymentBecameThankable(previous, doc)) return;
+      const slot = await FoodSlot.findById(String(doc.id || doc._id));
+      if (!slot) return;
+      const previousPaid = Number(previous.amount_paid || 0);
+      await deliverFoodSlotThankYou(slot, {
+        paymentAmount: Math.max(0, Number(slot.amount_paid || 0) - previousPaid),
+        previousPaid,
+      });
+    } catch (err) {
+      console.error('[food_slots] thank-you letter failed:', err);
+    }
+  },
+}));
 app.use('/api/food_slot_booking_requests', createResourceRouter({ name: 'food_slot_booking_requests', model: FoodSlotBookingRequest, filterFields: ['home_id', 'trust_id', 'donor_id', 'status'], defaultSort: { created_at: -1 }, publicRead: false, wardenHomeScoped: true }));
 app.use('/api/food_slot_pricing', createResourceRouter({ name: 'food_slot_pricing', model: FoodSlotPricing, defaultSort: { time_slot: 1 } }));
 app.use('/api/bank_transactions', createResourceRouter({ name: 'bank_transactions', model: BankTransaction, filterFields: ['trust_id', 'reconciliation_status'], defaultSort: { transaction_date: -1 } }));
@@ -190,6 +243,7 @@ async function start() {
   if (migrated > 0) console.log(`Migrated ${migrated} legacy PAID food slots to BOOKED + FULLY_PAID`);
   if (await ensureOutsideFoodPricing()) console.log('Ensured OUTSIDE_FOOD slot pricing');
   startDonorNotificationCron();
+  startEventMediaPurgeCron();
   app.listen(env.port, () => {
     console.log(`API server running on port ${env.port} (${env.nodeEnv})`);
   });

@@ -167,39 +167,84 @@ export function usePlatformStats() {
   return useQuery({
     queryKey: ['platform-stats'],
     queryFn: async () => {
-      const [trusts, homes, profiles, donations, needs, tasks] = await Promise.all([
+      const [trusts, homes, profiles, donors, donations, needs, tasks] = await Promise.all([
         supabase.from('trusts').select('id', { count: 'exact' }),
         supabase.from('homes').select('id', { count: 'exact' }),
         supabase.from('profiles').select('id', { count: 'exact' }),
+        supabase.from('profiles').select('id', { count: 'exact' }).eq('role', 'donor'),
         supabase.from('donations').select('id, amount_pledged, sponsorship_type'),
         supabase.from('needs').select('id, status'),
         supabase.from('tasks').select('id, status, due_date'),
       ]);
-      
+
       const today = new Date().toISOString().split('T')[0];
-      const donationsData = donations.data || [];
-      const needsData = needs.data || [];
-      const tasksData = tasks.data || [];
-      
+      const donationsData = (donations.data as { amount_pledged: number; sponsorship_type: string }[] | null) || [];
+      const needsData = (needs.data as { status: string }[] | null) || [];
+      const tasksData = (tasks.data as { status: string; due_date: string }[] | null) || [];
+      const homesData = (homes.data as unknown[] | null) || [];
+      const trustsData = (trusts.data as unknown[] | null) || [];
+      const profilesData = (profiles.data as unknown[] | null) || [];
+      const donorsData = (donors.data as unknown[] | null) || [];
+
+      const countOf = (result: { count: number | null; data: unknown }, fallbackLen: number) =>
+        result.count ?? fallbackLen;
+
       return {
-        totalTrusts: trusts.count || 0,
-        totalHomes: homes.count || 0,
-        totalUsers: profiles.count || 0,
+        totalTrusts: countOf(trusts, trustsData.length),
+        totalHomes: countOf(homes, homesData.length),
+        totalUsers: countOf(profiles, profilesData.length),
+        totalDonors: countOf(donors, donorsData.length),
         totalDonations: donationsData.length,
-        totalAmount: donationsData.reduce((sum, d) => sum + d.amount_pledged, 0),
-        recurringDonations: donationsData.filter(d => d.sponsorship_type === 'RECURRING').length,
-        openNeeds: needsData.filter(n => n.status === 'OPEN').length,
-        partialNeeds: needsData.filter(n => n.status === 'PARTIAL').length,
-        fullySponsored: needsData.filter(n => n.status === 'FULLY_SPONSORED').length,
-        pendingTasks: tasksData.filter(t => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length,
-        overdueTasks: tasksData.filter(t => 
-          (t.status === 'OPEN' || t.status === 'IN_PROGRESS') && t.due_date < today
+        totalAmount: donationsData.reduce((sum, d) => sum + (d.amount_pledged || 0), 0),
+        recurringDonations: donationsData.filter((d) => d.sponsorship_type === 'RECURRING').length,
+        openNeeds: needsData.filter((n) => n.status === 'OPEN').length,
+        partialNeeds: needsData.filter((n) => n.status === 'PARTIAL').length,
+        fullySponsored: needsData.filter((n) => n.status === 'FULLY_SPONSORED').length,
+        pendingTasks: tasksData.filter((t) => t.status === 'OPEN' || t.status === 'IN_PROGRESS').length,
+        overdueTasks: tasksData.filter(
+          (t) => (t.status === 'OPEN' || t.status === 'IN_PROGRESS') && t.due_date < today,
         ).length,
       };
     },
   });
 }
 
+export function useRecentProjectsWithStats() {
+  return useQuery({
+    queryKey: ['recent-projects-with-stats'],
+    queryFn: async () => {
+      const { data: homes, error: homesError } = await supabase
+        .from('homes')
+        .select('id, name, city, state, image_url, trust_id')
+        .order('created_at', { ascending: false })
+        .limit(6);
+
+      if (homesError) throw homesError;
+
+      const { data: needs } = await supabase.from('needs').select('id, home_id, status');
+
+      return (
+        homes?.map((home: {
+          id: string;
+          name: string;
+          city?: string;
+          state?: string;
+          image_url?: string;
+          trust_id?: string;
+        }) => ({
+          ...home,
+          openNeedsCount:
+            needs?.filter(
+              (n: { home_id: string; status: string }) =>
+                n.home_id === home.id && n.status === 'OPEN',
+            ).length || 0,
+        })) || []
+      );
+    },
+  });
+}
+
+/** @deprecated Prefer useRecentProjectsWithStats for single-org dashboards */
 export function useRecentTrustsWithStats() {
   return useQuery({
     queryKey: ['recent-trusts-with-stats'],
@@ -209,17 +254,23 @@ export function useRecentTrustsWithStats() {
         .select('id, name, city, state, image_url')
         .order('created_at', { ascending: false })
         .limit(3);
-      
+
       if (trustsError) throw trustsError;
-      
+
       const { data: homes } = await supabase.from('homes').select('id, trust_id');
       const { data: needs } = await supabase.from('needs').select('id, trust_id, status');
-      
-      return trusts?.map(trust => ({
-        ...trust,
-        homesCount: homes?.filter(h => h.trust_id === trust.id).length || 0,
-        openNeedsCount: needs?.filter(n => n.trust_id === trust.id && n.status === 'OPEN').length || 0,
-      })) || [];
+
+      return (
+        trusts?.map((trust: { id: string; name: string; city?: string; state?: string; image_url?: string }) => ({
+          ...trust,
+          homesCount: homes?.filter((h: { trust_id: string }) => h.trust_id === trust.id).length || 0,
+          openNeedsCount:
+            needs?.filter(
+              (n: { trust_id: string; status: string }) =>
+                n.trust_id === trust.id && n.status === 'OPEN',
+            ).length || 0,
+        })) || []
+      );
     },
   });
 }

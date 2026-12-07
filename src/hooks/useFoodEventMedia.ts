@@ -34,6 +34,7 @@ export interface PendingFoodEventMedia {
   home_name: string;
   completion_photos: string[];
   completion_videos: string[];
+  media_link?: string | null;
   completion_notes?: string | null;
   event_media_submitted_at?: string | null;
 }
@@ -64,17 +65,17 @@ export function useSubmitFoodEventMedia() {
     mutationFn: async ({
       slotId,
       photos,
-      videos,
+      mediaLink,
       notes,
     }: {
       slotId: string;
       photos: string[];
-      videos: string[];
+      mediaLink?: string;
       notes?: string;
     }) =>
       authFetch(`/food-slots/${slotId}/submit-event-media`, {
         method: 'POST',
-        body: JSON.stringify({ photos, videos, notes }),
+        body: JSON.stringify({ photos, media_link: mediaLink || '', notes }),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['food-slots'] });

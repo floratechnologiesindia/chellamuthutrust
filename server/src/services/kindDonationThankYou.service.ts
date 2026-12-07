@@ -2,16 +2,11 @@ import { KindDonation, IKindDonation } from '../models/Finance.js';
 import { Home } from '../models/Core.js';
 import { User } from '../models/User.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { sendDonorEmail, sendWhatsApp } from './integrations.service.js';
 import { generateReceiptHtml } from '../utils/generateReceiptHtml.js';
-import {
-  generateKindDonationThanksLetterHtml,
-  generateKindDonationThanksLetterText,
-} from '../utils/generateKindDonationThanksLetterHtml.js';
-import { getDonorDisplayEmail } from '../utils/donorEmail.js';
+import { generateThanksLetterHtml } from '../utils/generateThanksLetterHtml.js';
+import { generateThanksLetterText } from '../utils/generateThanksLetterText.js';
+import { deliverKindDonationThankYouNote } from './thankYouNote.service.js';
 import { notifyDonor, DONOR_NOTIFICATION_TYPES } from './donorNotification.service.js';
-
-const TRUST_NAME = 'M.S. Chellamuthu Trust and Research Foundation';
 
 function buildKindDonationDescription(kind: IKindDonation): string {
   const parts = [kind.item_type];
@@ -47,11 +42,20 @@ export async function getKindDonationThankYouDocuments(kindDonationId: string) {
     kind.donor_name ||
     (kind.donor_id ? (await User.findById(kind.donor_id).select('name').lean())?.name : null) ||
     'Donor';
+  const letterData = {
+    donorName,
+    amount: Number(kind.estimated_value || 0),
+    paymentMode: 'In-Kind',
+    paymentDate: kind.received_date,
+    description: buildKindDonationDescription(kind as IKindDonation),
+    homeName: home?.name,
+    isInKind: true,
+  };
 
   return {
     kindDonationId: kind._id,
-    thankYouHtml: generateKindDonationThanksLetterHtml({ donorName }),
-    thankYouText: generateKindDonationThanksLetterText({ donorName }),
+    thankYouHtml: generateThanksLetterHtml(letterData),
+    thankYouText: generateThanksLetterText(letterData),
     receiptHtml: buildKindDonationReceiptHtml(kind as IKindDonation, home?.name || 'our project', donorName),
     sentAt: kind.thank_you_sent_at || null,
   };
@@ -69,61 +73,17 @@ export async function deliverKindDonationThankYou(
     throw new AppError('Thank-you letter is available after the donation is received', 400);
   }
 
-  if (kind.thank_you_sent_at && !options?.force) {
-    return { sent: false, skipped: 'already_sent', emailSent: false, whatsappSent: false };
-  }
-
-  const home = await Home.findById(kind.home_id).select('name').lean();
-  const profile = kind.donor_id
-    ? await User.findById(kind.donor_id).select('name email phone').lean()
-    : null;
-
-  const donorName = kind.donor_name || profile?.name || 'Donor';
-  const donorEmail = kind.donor_email || getDonorDisplayEmail(profile?.email);
-  const donorPhone = kind.donor_phone || profile?.phone;
-
-  const docs = await getKindDonationThankYouDocuments(kindDonationId);
-  const subject = `Thank You for Your In-Kind Donation — ${TRUST_NAME}`;
-
-  let emailSent = false;
-  let whatsappSent = false;
-
-  if (donorEmail) {
-    try {
-      await sendDonorEmail(
-        donorEmail,
-        subject,
-        `${docs.thankYouHtml}<hr/><h3>Donation Receipt</h3>${docs.receiptHtml}`,
-        docs.thankYouText,
-      );
-      emailSent = true;
-    } catch {
-      emailSent = false;
-    }
-  }
-
-  if (donorPhone) {
-    try {
-      await sendWhatsApp(donorPhone, `${docs.thankYouText}\n\n— ${TRUST_NAME}`);
-      whatsappSent = true;
-    } catch {
-      whatsappSent = false;
-    }
-  }
+  const result = await deliverKindDonationThankYouNote(kindDonationId, { force: options?.force });
 
   if (kind.donor_id) {
     await notifyDonor({
       userId: kind.donor_id,
       type: DONOR_NOTIFICATION_TYPES.RECEIPT_READY,
       title: 'Thank you for your in-kind donation',
-      message: `Your thank-you letter and receipt for ${buildKindDonationDescription(kind)} are ready.`,
+      message: `Your thank-you letter for ${buildKindDonationDescription(kind)} is ready.`,
       dedupeKey: `kind_thankyou:${kind._id}`,
     });
   }
 
-  kind.thank_you_sent_at = new Date().toISOString();
-  kind.receipt_sent_at = kind.receipt_sent_at || kind.thank_you_sent_at;
-  await kind.save();
-
-  return { sent: emailSent || whatsappSent || Boolean(kind.donor_id), emailSent, whatsappSent };
+  return result;
 }

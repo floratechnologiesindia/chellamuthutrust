@@ -11,6 +11,7 @@ import { useHomePhotos } from '@/hooks/useHomePhotos';
 import { useAuth } from '@/contexts/AuthContext';
 import type { HomeWithTrust } from '@/hooks/useAssignedHome';
 import { isDonorPortal } from '@/lib/portal';
+import { isNeedVisibleToDonors } from '@/lib/needApprovalUtils';
 import { ArrowLeft, Calendar } from 'lucide-react';
 
 const HomeDetail = () => {
@@ -26,7 +27,8 @@ const HomeDetail = () => {
   const { data: allNeeds, isLoading: needsLoading } = useNeeds({ homeId });
   const { data: photos = [] } = useHomePhotos(homeId || null);
 
-  const homeNeeds = allNeeds?.filter((n) => n.status === 'OPEN' || n.status === 'PARTIAL') || [];
+  const homeNeeds =
+    allNeeds?.filter((n) => isNeedVisibleToDonors(n.approval_status, n.status)) || [];
   const canManageHelp = user?.role === 'warden' || user?.role === 'admin' || user?.role === 'super_admin';
 
   if (homeLoading) {

@@ -5,7 +5,7 @@ import { Notification } from '../models/Operations.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { sendDonorEmail, sendWhatsApp } from './integrations.service.js';
 import { notifyDonor, DONOR_NOTIFICATION_TYPES, timeSlotLabel } from './donorNotification.service.js';
-import { env } from '../config/env.js';
+import { donorPortalBaseUrl } from '../utils/portalUrls.js';
 
 export const FOOD_EVENT_MEDIA_NOTIFY_TYPE = 'food_event_media_review';
 
@@ -65,6 +65,8 @@ export async function submitFoodEventMedia(
   slotId: string,
   params: {
     photos: string[];
+    mediaLink?: string;
+    /** @deprecated use mediaLink */
     videos?: string[];
     notes?: string;
     submittedByUserId: string;
@@ -76,13 +78,14 @@ export async function submitFoodEventMedia(
   if (!slot.donor_id) throw new AppError('No donor on this booking', 400);
 
   const photos = (params.photos || []).filter(Boolean);
-  const videos = (params.videos || []).filter(Boolean);
-  if (!photos.length && !videos.length) {
-    throw new AppError('Upload at least one photo or video', 400);
+  const mediaLink = params.mediaLink?.trim() || '';
+  if (!photos.length && !mediaLink) {
+    throw new AppError('Upload at least one photo or provide a media link', 400);
   }
 
   slot.completion_photos = photos;
-  slot.completion_videos = videos;
+  slot.completion_videos = [];
+  slot.media_link = mediaLink || undefined;
   slot.completion_notes = params.notes?.trim() || slot.completion_notes || '';
   slot.completion_status = 'COMPLETED';
   slot.event_media_status = 'PENDING';
@@ -90,6 +93,7 @@ export async function submitFoodEventMedia(
   slot.event_media_approved_at = undefined;
   slot.event_media_approved_by = undefined;
   slot.event_media_rejection_notes = undefined;
+  slot.media_purged_at = undefined;
   await slot.save();
 
   await notifyAdminsOfMediaSubmission(slot, params.submittedByName || 'Social Worker');
@@ -98,7 +102,7 @@ export async function submitFoodEventMedia(
     success: true,
     event_media_status: slot.event_media_status,
     photo_count: photos.length,
-    video_count: videos.length,
+    has_media_link: Boolean(mediaLink),
   };
 }
 
@@ -106,7 +110,7 @@ export async function approveFoodEventMedia(slotId: string, approvedByUserId: st
   const slot = await FoodSlot.findById(slotId);
   if (!slot) throw new AppError('Food slot not found', 404);
 
-  const hasMedia = (slot.completion_photos?.length || 0) + (slot.completion_videos?.length || 0) > 0;
+  const hasMedia = (slot.completion_photos?.length || 0) > 0 || Boolean(slot.media_link?.trim());
   if (!hasMedia) throw new AppError('No event media uploaded', 400);
 
   if (slot.event_media_status !== 'PENDING') {
@@ -159,7 +163,7 @@ export async function rejectFoodEventMedia(
   const slot = await FoodSlot.findById(slotId);
   if (!slot) throw new AppError('Food slot not found', 404);
 
-  const hasMedia = (slot.completion_photos?.length || 0) + (slot.completion_videos?.length || 0) > 0;
+  const hasMedia = (slot.completion_photos?.length || 0) > 0 || Boolean(slot.media_link?.trim());
   if (slot.event_media_status !== 'PENDING') {
     const isLegacyPending = !slot.event_media_status && !slot.photos_shared_at && hasMedia;
     if (!isLegacyPending) {
@@ -240,6 +244,7 @@ export async function listPendingFoodEventMedia(trustId?: string) {
     home_name: homeMap[slot.home_id] || 'Unknown',
     completion_photos: slot.completion_photos || [],
     completion_videos: slot.completion_videos || [],
+    media_link: slot.media_link || null,
     completion_notes: slot.completion_notes,
     event_media_submitted_at: slot.event_media_submitted_at,
   }));
@@ -268,6 +273,7 @@ export async function listApprovedFoodEventMediaAwaitingSend(trustId?: string) {
     home_name: homeMap[slot.home_id] || 'Unknown',
     completion_photos: slot.completion_photos || [],
     completion_videos: slot.completion_videos || [],
+    media_link: slot.media_link || null,
     completion_notes: slot.completion_notes,
     event_media_approved_at: slot.event_media_approved_at,
   }));
@@ -294,8 +300,9 @@ export async function sendFoodEventMediaToDonor(
 
   const photos = slot.completion_photos || [];
   const videos = slot.completion_videos || [];
-  if (!photos.length && !videos.length) {
-    throw new AppError('No photographs or videos to share', 400);
+  const mediaLink = slot.media_link?.trim() || '';
+  if (!photos.length && !videos.length && !mediaLink) {
+    throw new AppError('No photographs or media link to share', 400);
   }
 
   const [donor, home] = await Promise.all([
@@ -306,7 +313,7 @@ export async function sendFoodEventMediaToDonor(
 
   const meal = mealLabel(slot);
   const homeName = home?.name || 'our home';
-  const portal = (env.clientUrl || '').split(',')[0]?.trim() || 'https://donor.msctrustcrm.com';
+  const portal = donorPortalBaseUrl();
   const donorName = donor.name || 'Donor';
   const customMessage =
     options?.customMessage?.trim() ||
@@ -325,6 +332,7 @@ export async function sendFoodEventMediaToDonor(
   const mediaSections = [
     photos.length ? `<p><strong>Photos</strong></p><ul>${photoList}</ul>` : '',
     videos.length ? `<p><strong>Videos</strong></p><ul>${videoList}</ul>` : '',
+    mediaLink ? `<p><strong>Media link</strong></p><p><a href="${mediaLink}">${mediaLink}</a></p>` : '',
   ].join('');
 
   const subject = `Memories from your ${meal} sponsorship at ${homeName}`;
@@ -341,6 +349,7 @@ export async function sendFoodEventMediaToDonor(
   const linkLines = [
     ...photos.map((url, i) => `Photo ${i + 1}: ${url}`),
     ...videos.map((url, i) => `Video ${i + 1}: ${url}`),
+    ...(mediaLink ? [`Media link: ${mediaLink}`] : []),
   ].join('\n');
   const text = `${customMessage}\n\n${linkLines}\n\nView in donor portal: ${portal}`;
 
@@ -364,9 +373,9 @@ export async function sendFoodEventMediaToDonor(
   await notifyDonor({
     userId: slot.donor_id,
     type: DONOR_NOTIFICATION_TYPES.WORK_COMPLETED,
-    title: 'Event photos & videos shared',
+    title: 'Event photos shared',
     message: customMessage.split('\n').find((l) => l.trim())?.slice(0, 200) ||
-      `Photos and videos from your ${meal.toLowerCase()} at ${homeName} on ${slot.date} are ready to view.`,
+      `Photos from your ${meal.toLowerCase()} at ${homeName} on ${slot.date} are ready to view.`,
     dedupeKey: `food_event_media_shared:${slotId}`,
   });
 
@@ -380,6 +389,7 @@ export async function sendFoodEventMediaToDonor(
     success: true,
     photo_count: photos.length,
     video_count: videos.length,
+    has_media_link: Boolean(mediaLink),
     photos_shared_at: slot.photos_shared_at,
   };
 }

@@ -43,28 +43,61 @@ for i in $(seq 1 30); do
 done
 
 if ! sudo test -f /etc/nginx/sites-enabled/msctrustcrm; then
-  echo "→ Installing nginx site config"
+  echo "→ Installing nginx site config (legacy msctrustcrm.com hosts)"
   sudo cp deploy/nginx-msctrustcrm.conf /etc/nginx/sites-available/msctrustcrm
   sudo ln -sf /etc/nginx/sites-available/msctrustcrm /etc/nginx/sites-enabled/msctrustcrm
   sudo nginx -t
   sudo systemctl reload nginx
 fi
 
+if ! sudo test -f /etc/nginx/sites-enabled/msctrust-org; then
+  echo "→ Installing nginx site config (msctrust.org hosts)"
+  sudo cp deploy/nginx-msctrust-org.conf /etc/nginx/sites-available/msctrust-org
+  sudo ln -sf /etc/nginx/sites-available/msctrust-org /etc/nginx/sites-enabled/msctrust-org
+  sudo nginx -t
+  sudo systemctl reload nginx
+fi
+
+if ! sudo grep -q 'server_name api.msctrust.org' /etc/nginx/sites-enabled/* 2>/dev/null; then
+  echo "→ Installing nginx site config (api.msctrust.org)"
+  sudo cp deploy/nginx-api-msctrust-org.conf /etc/nginx/sites-available/msctrust-org-api
+  sudo ln -sf /etc/nginx/sites-available/msctrust-org-api /etc/nginx/sites-enabled/msctrust-org-api
+  sudo nginx -t
+  sudo systemctl reload nginx
+fi
+
+request_cert() {
+  local domain="$1"
+  if sudo test -d "/etc/letsencrypt/live/${domain}"; then
+    echo "TLS already present for ${domain}"
+    return 0
+  fi
+  echo "→ Requesting TLS certificate for ${domain}"
+  sudo certbot --nginx -d "${domain}" --non-interactive --agree-tos -m admin@msctrust.org || {
+    echo "WARN: certbot failed for ${domain} (check DNS A record → this server)"
+    return 0
+  }
+}
+
 if ! sudo test -d /etc/letsencrypt/live/api.msctrustcrm.com; then
-  echo "→ Requesting TLS certificates (certbot)"
+  echo "→ Requesting TLS certificates (legacy msctrustcrm.com hosts)"
   sudo certbot --nginx \
     -d api.msctrustcrm.com \
     -d app.msctrustcrm.com \
     -d donor.msctrustcrm.com \
     --non-interactive --agree-tos -m admin@msctrust.org || true
-  sudo nginx -t && sudo systemctl reload nginx
 fi
+
+request_cert donor.msctrust.org
+request_cert crm.msctrust.org
+request_cert api.msctrust.org
+sudo nginx -t && sudo systemctl reload nginx
 
 echo "→ Deployment complete"
 docker compose -f docker-compose.prod.yml ps
 REMOTE
 
 echo "Done. Portals:"
-echo "  https://api.msctrustcrm.com"
-echo "  https://app.msctrustcrm.com"
-echo "  https://donor.msctrustcrm.com"
+echo "  Staff CRM:  https://crm.msctrust.org  (also https://app.msctrustcrm.com)"
+echo "  Donor:      https://donor.msctrust.org  (also https://donor.msctrustcrm.com)"
+echo "  API:        https://api.msctrust.org  (also https://api.msctrustcrm.com)"

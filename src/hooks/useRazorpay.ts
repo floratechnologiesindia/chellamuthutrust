@@ -30,6 +30,7 @@ export interface FoodSlotPaymentContext {
   sponsor_for?: string;
   donate_on_behalf_of?: string;
   include_refreshment?: boolean;
+  food_cart_id?: string;
 }
 
 interface PaymentParams {
@@ -112,6 +113,7 @@ export function useRazorpay() {
             sponsor_for: foodSlot?.sponsor_for,
             donate_on_behalf_of: foodSlot?.donate_on_behalf_of,
             include_refreshment: foodSlot?.include_refreshment ? 'true' : '',
+            food_cart_id: foodSlot?.food_cart_id,
           },
         },
       );
@@ -178,6 +180,7 @@ export function useRazorpay() {
                   sponsor_for: foodSlot?.sponsor_for,
                   donate_on_behalf_of: foodSlot?.donate_on_behalf_of,
                   include_refreshment: foodSlot?.include_refreshment ? 'true' : '',
+                  food_cart_id: foodSlot?.food_cart_id,
                 },
               },
             );

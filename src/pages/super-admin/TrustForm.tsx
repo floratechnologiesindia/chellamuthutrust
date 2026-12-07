@@ -160,10 +160,12 @@ const TrustForm = () => {
           </Button>
           <div>
             <h1 className="text-3xl font-bold text-foreground">
-              {isEditing ? 'Edit Trust' : 'Add New Trust'}
+              {isEditing ? 'Edit organisation' : 'Set up organisation'}
             </h1>
             <p className="text-muted-foreground mt-1">
-              {isEditing ? 'Update trust information' : 'Create a new trust on the platform'}
+              {isEditing
+                ? 'Update foundation name, address, and contact details'
+                : 'Create the foundation profile used across projects and receipts'}
             </p>
           </div>
         </div>
@@ -176,12 +178,12 @@ const TrustForm = () => {
                 <Building2 className="h-5 w-5" />
                 Basic Information
               </CardTitle>
-              <CardDescription>Trust name and description</CardDescription>
+              <CardDescription>Foundation name and description</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid md:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="name">Trust Name *</Label>
+                  <Label htmlFor="name">Organisation name *</Label>
                   <Input
                     id="name"
                     value={formData.name}
@@ -336,7 +338,7 @@ const TrustForm = () => {
             </Button>
             <Button type="submit" disabled={isSubmitting || isLoadingTrust}>
               <Save className="h-4 w-4 mr-2" />
-              {isSubmitting ? 'Saving...' : isEditing ? 'Update Trust' : 'Create Trust'}
+              {isSubmitting ? 'Saving...' : isEditing ? 'Save organisation' : 'Create organisation'}
             </Button>
           </div>
         </form>

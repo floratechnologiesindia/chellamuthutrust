@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Landmark, Loader2, Calendar, Building2 } from 'lucide-react';
 import { type DonorWithStats } from '@/hooks/useDonors';
-import { useTrusts } from '@/hooks/useHomes';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { useCorpusFundContributions, useCreateCorpusFund } from '@/hooks/useCorpusFund';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
@@ -17,6 +17,8 @@ import { formatCurrency } from '@/lib/formatters';
 interface CorpusFundBookingListProps {
   donor: DonorWithStats;
   onBookingComplete?: () => void;
+  /** When set, only this trust can be selected. */
+  lockTrustId?: string;
 }
 
 const CONTRIBUTION_MODES = [
@@ -26,18 +28,36 @@ const CONTRIBUTION_MODES = [
   { value: 'online', label: 'Online Payment' },
 ];
 
-export const CorpusFundBookingList = ({ donor, onBookingComplete }: CorpusFundBookingListProps) => {
-  const { data: trusts = [] } = useTrusts();
+export const CorpusFundBookingList = ({
+  donor,
+  onBookingComplete,
+  lockTrustId,
+}: CorpusFundBookingListProps) => {
+  const { trusts, defaultTrustId, isSingleTrust } = useSoleTrust();
   const createCorpusFund = useCreateCorpusFund();
 
+  const availableTrusts = useMemo(() => {
+    if (lockTrustId) return trusts.filter((trust) => trust.id === lockTrustId);
+    return trusts;
+  }, [trusts, lockTrustId]);
+
+  const hideTrustSelector = isSingleTrust || Boolean(lockTrustId) || availableTrusts.length <= 1;
+
   // Form state
-  const [selectedTrustId, setSelectedTrustId] = useState<string>('');
+  const [selectedTrustId, setSelectedTrustId] = useState<string>(lockTrustId || defaultTrustId || '');
   const [amount, setAmount] = useState('');
   const [purpose, setPurpose] = useState('');
   const [contributionMode, setContributionMode] = useState('');
   const [referenceNumber, setReferenceNumber] = useState('');
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    const nextId = lockTrustId || defaultTrustId || availableTrusts[0]?.id || '';
+    if (nextId && selectedTrustId !== nextId && (hideTrustSelector || !selectedTrustId)) {
+      setSelectedTrustId(nextId);
+    }
+  }, [lockTrustId, defaultTrustId, availableTrusts, hideTrustSelector, selectedTrustId]);
 
   // Get donor's previous corpus fund contributions
   const { data: allContributions = [], isLoading } = useCorpusFundContributions();
@@ -100,21 +120,23 @@ export const CorpusFundBookingList = ({ donor, onBookingComplete }: CorpusFundBo
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="trust">Trust *</Label>
-              <Select value={selectedTrustId} onValueChange={setSelectedTrustId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a trust" />
-                </SelectTrigger>
-                <SelectContent>
-                  {trusts.map((trust) => (
-                    <SelectItem key={trust.id} value={trust.id}>
-                      {trust.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {!hideTrustSelector && (
+              <div className="space-y-2">
+                <Label htmlFor="trust">Trust *</Label>
+                <Select value={selectedTrustId} onValueChange={setSelectedTrustId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select a trust" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableTrusts.map((trust) => (
+                      <SelectItem key={trust.id} value={trust.id}>
+                        {trust.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="amount">Amount (₹) *</Label>

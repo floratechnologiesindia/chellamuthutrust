@@ -1,8 +1,10 @@
 import { apiFetch } from '@/integrations/supabase/client';
 import { sendBookingPaymentEmail } from '@/lib/sendBookingEmail';
+import { DONOR_PORTAL_URL } from '@/lib/portal';
 
 export function buildFoodPaymentLink(donationId: string): string {
-  return `${window.location.origin}/pay?donationId=${donationId}`;
+  const base = (DONOR_PORTAL_URL || 'https://donor.msctrust.org').replace(/\/+$/, '');
+  return `${base}/pay?donationId=${donationId}`;
 }
 
 export async function sendBookingPaymentNotifications(params: {
@@ -14,6 +16,8 @@ export async function sendBookingPaymentNotifications(params: {
   homeName: string;
   eventDescription?: string;
   date: string;
+  /** Prefer AskEva approved template when available */
+  useAskEvaTemplate?: boolean;
 }): Promise<{ emailSent: boolean; whatsappSent: boolean }> {
   const paymentLink = buildFoodPaymentLink(params.donationId);
   let emailSent = false;
@@ -23,9 +27,9 @@ export async function sendBookingPaymentNotifications(params: {
 
 Thank you for registering your food sponsorship with M.S. Chellamuthu Trust.
 
-Home: ${params.homeName}
-${params.eventDescription ? `${params.eventDescription}\n` : ''}Date: ${params.date}
-Amount: ₹${params.amount.toLocaleString('en-IN')}
+Home(s): ${params.homeName}
+${params.eventDescription ? `${params.eventDescription}\n` : ''}Date(s): ${params.date}
+Amount: ₹${params.amount.toLocaleString('en-IN')}/-
 
 Please complete your payment using this link:
 ${paymentLink}
@@ -51,11 +55,24 @@ Thank you for your generous support!`;
 
   if (params.donorPhone) {
     try {
-      const res = await apiFetch('/api/send-whatsapp', {
+      const res = await apiFetch('/api/send-food-payment-link-whatsapp', {
         method: 'POST',
-        body: JSON.stringify({ phone: params.donorPhone, message }),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: params.donorPhone,
+          donorName: params.donorName,
+          homeName: params.homeName,
+          date: params.date,
+          amount: params.amount,
+          paymentLink,
+          fallbackMessage: message,
+          useAskEvaTemplate: params.useAskEvaTemplate !== false,
+        }),
       });
       whatsappSent = res.ok;
+      if (!res.ok) {
+        console.error('Food payment WhatsApp failed', await res.text().catch(() => ''));
+      }
     } catch (error) {
       console.error('Failed to send booking payment WhatsApp:', error);
     }

@@ -48,6 +48,8 @@ export interface Need {
   // Staff & submitter info
   staff_name?: string | null;
   submitter_email?: string | null;
+  /** Donor-visible display order (lower = first). */
+  sort_order?: number | null;
   // Approval tracking
   approval_status?: ApprovalStatus;
   approved_by?: string | null;
@@ -55,6 +57,12 @@ export interface Need {
   approval_notes?: string | null;
   // Fulfillment
   fulfillment_details?: string | null;
+  completion_photos?: string[] | null;
+  completion_videos?: string[] | null;
+  media_link?: string | null;
+  completion_notes?: string | null;
+  event_media_status?: 'PENDING' | 'APPROVED' | 'REJECTED' | null;
+  event_media_rejection_notes?: string | null;
 }
 
 export interface NeedWithRelations extends Need {
@@ -100,7 +108,7 @@ export function useNeeds(filters?: NeedFilters) {
           categories (id, key, label, icon),
           subcategories (id, label)
         `)
-        .order('date', { ascending: false });
+        .order('sort_order', { ascending: true });
 
       if (filters?.homeId) {
         query = query.eq('home_id', filters.homeId);
@@ -123,7 +131,14 @@ export function useNeeds(filters?: NeedFilters) {
 
       const { data, error } = await query;
       if (error) throw error;
-      return data as NeedWithRelations[];
+      const rows = (data || []) as NeedWithRelations[];
+      // Stable secondary sort when sort_order ties (e.g. legacy rows at 0).
+      return [...rows].sort((a, b) => {
+        const ao = a.sort_order ?? 0;
+        const bo = b.sort_order ?? 0;
+        if (ao !== bo) return ao - bo;
+        return (b.date || '').localeCompare(a.date || '');
+      });
     },
   });
 }
@@ -236,6 +251,7 @@ export interface UpdateNeedParams {
   approved_at?: string | null;
   approved_by?: string | null;
   fulfillment_details?: string | null;
+  sort_order?: number | null;
 }
 
 export function useUpdateNeed() {
@@ -256,6 +272,30 @@ export function useUpdateNeed() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['needs'] });
       queryClient.invalidateQueries({ queryKey: ['need', variables.id] });
+    },
+  });
+}
+
+export function useReorderNeeds() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (orderedIds: string[]) => {
+      const { apiFetch } = await import('@/integrations/supabase/client');
+      const API_BASE = import.meta.env.VITE_API_URL || '/api';
+      const res = await apiFetch(`${API_BASE}/needs/reorder`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ordered_ids: orderedIds }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || err.message || 'Failed to reorder requirements');
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['needs'] });
     },
   });
 }

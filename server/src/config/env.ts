@@ -29,6 +29,28 @@ export const env = {
   gmailAppPassword: process.env.GMAIL_APP_PASSWORD || '',
   watiApiEndpoint: process.env.WATI_API_ENDPOINT || '',
   watiAccessToken: process.env.WATI_ACCESS_TOKEN || '',
+  /** AskEva WhatsApp Business API (preferred over WATI when set) */
+  askevaToken: process.env.ASKEVA_TOKEN || '',
+  askevaBaseUrl:
+    process.env.ASKEVA_BASE_URL || 'https://backend.askeva.io/v1/message/send-message',
+  askevaOtpTemplate: process.env.ASKEVA_OTP_TEMPLATE || 'otp_login',
+  askevaThankYouTemplate: process.env.ASKEVA_THANK_YOU_TEMPLATE || 'thank_you_letter',
+  /**
+   * AskEva template for food sponsorship payment links (Pay Later / balance).
+   * Body params: {{1}} donor name, {{2}} home, {{3}} date, {{4}} amount, {{5}} payment link
+   */
+  askevaFoodPaymentLinkTemplate:
+    process.env.ASKEVA_FOOD_PAYMENT_LINK_TEMPLATE || 'food_payment_link',
+  /**
+   * Marketing promo: header IMAGE, body {{1}} name {{2}} content, Visit Website button dynamic suffix.
+   */
+  askevaPromotionTemplate: process.env.ASKEVA_PROMOTION_TEMPLATE || 'donor_promotion',
+  askevaTemplateLang: process.env.ASKEVA_TEMPLATE_LANG || 'en',
+  /** Base URL for promo CTA Visit Website button (suffix appended). */
+  trustWebsiteBaseUrl: (process.env.TRUST_WEBSITE_BASE_URL || 'https://msctrust.org').replace(
+    /\/+$/,
+    '',
+  ),
   showDevOtp: nodeEnv === 'development' || process.env.SHOW_DEV_OTP === 'true',
   /** Enabled in dev, when MANUAL_PAYMENTS=true, or until Razorpay keys are configured */
   manualPaymentsEnabled:

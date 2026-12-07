@@ -9,6 +9,7 @@ import { Search, Calendar, LayoutDashboard } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Skeleton } from '@/components/ui/skeleton';
+import { HOME_TYPE_OPTIONS } from '@/lib/homeTypeConstants';
 
 const Homes = () => {
   const { user } = useAuth();
@@ -84,10 +85,11 @@ const Homes = () => {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Types</SelectItem>
-              <SelectItem value="children_home">Children Home</SelectItem>
-              <SelectItem value="old_age_home">Old Age Home</SelectItem>
-              <SelectItem value="mixed">Mixed Care</SelectItem>
-              <SelectItem value="others">Others</SelectItem>
+              {HOME_TYPE_OPTIONS.map((ht) => (
+                <SelectItem key={ht.key} value={ht.key}>
+                  {ht.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <Select value={selectedCity} onValueChange={setSelectedCity}>

@@ -2,7 +2,15 @@ import fs from 'fs';
 import path from 'path';
 import { env } from '../config/env.js';
 
-const BUCKETS = ['home-photos', 'completion-reports', 'need-attachments', 'home-content', 'resident-photos', 'food-slot-attachments'] as const;
+const BUCKETS = [
+  'home-photos',
+  'completion-reports',
+  'need-attachments',
+  'home-content',
+  'resident-photos',
+  'food-slot-attachments',
+  'whatsapp-promo',
+] as const;
 export type BucketName = typeof BUCKETS[number];
 
 export function ensureUploadDirs() {

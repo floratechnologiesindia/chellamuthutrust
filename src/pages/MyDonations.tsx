@@ -651,6 +651,42 @@ const MyDonations = ({ embedded = false }: { embedded?: boolean }) => {
               {donation.occasion_note && (
                 <p className="text-sm italic mt-2">"{donation.occasion_note}"</p>
               )}
+
+              {need?.event_media_status === 'APPROVED' &&
+                ((need?.completion_photos?.length || 0) > 0 || Boolean(need?.media_link)) && (
+                <div className="mt-4 space-y-2">
+                  <p className="text-sm font-medium">Event photos</p>
+                  {(need?.completion_photos?.length || 0) > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {need!.completion_photos!.map((url) => (
+                        <a
+                          key={url}
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="h-16 w-16 rounded-md overflow-hidden border hover:opacity-90"
+                        >
+                          <img src={url} alt="" className="h-full w-full object-cover" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {need?.media_link && (
+                    <a
+                      href={need.media_link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-2 text-sm text-primary hover:underline"
+                    >
+                      <Video className="h-4 w-4" />
+                      Open media link
+                    </a>
+                  )}
+                  {need?.completion_notes && (
+                    <p className="text-xs text-muted-foreground">{need.completion_notes}</p>
+                  )}
+                </div>
+              )}
               
               {/* Recurring-specific info with progress */}
               {isRecurring && (
@@ -879,10 +915,10 @@ const MyDonations = ({ embedded = false }: { embedded?: boolean }) => {
               {slot.reason && (
                 <p className="text-sm italic mt-2 text-muted-foreground">"{slot.reason}"</p>
               )}
-              {slot.photos_shared_at &&
-                ((slot.completion_photos?.length || 0) > 0 || (slot.completion_videos?.length || 0) > 0) && (
+              {slot.event_media_status === 'APPROVED' &&
+                ((slot.completion_photos?.length || 0) > 0 || Boolean(slot.media_link)) && (
                 <div className="mt-4 space-y-2">
-                  <p className="text-sm font-medium">Event photos &amp; videos</p>
+                  <p className="text-sm font-medium">Event photos</p>
                   {(slot.completion_photos?.length || 0) > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {slot.completion_photos!.map((url) => (
@@ -898,21 +934,16 @@ const MyDonations = ({ embedded = false }: { embedded?: boolean }) => {
                       ))}
                     </div>
                   )}
-                  {(slot.completion_videos?.length || 0) > 0 && (
-                    <div className="space-y-1">
-                      {slot.completion_videos!.map((url, i) => (
-                        <a
-                          key={url}
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-2 text-sm text-primary hover:underline"
-                        >
-                          <Video className="h-4 w-4" />
-                          Watch video {i + 1}
-                        </a>
-                      ))}
-                    </div>
+                  {slot.media_link && (
+                    <a
+                      href={slot.media_link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-2 text-sm text-primary hover:underline"
+                    >
+                      <Video className="h-4 w-4" />
+                      Open media link
+                    </a>
                   )}
                   {slot.completion_notes && (
                     <p className="text-xs text-muted-foreground">{slot.completion_notes}</p>

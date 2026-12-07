@@ -33,11 +33,29 @@ interface ParsedDonor {
   total_donation: number;
 }
 
+interface BulkRowDetail {
+  row: number;
+  name?: string;
+  phone?: string;
+  email?: string;
+  pan_number?: string;
+  aadhar_number?: string;
+  donor_category?: string;
+  address?: string;
+  referred_by?: string;
+  notes?: string;
+  reason?: string;
+  id?: string;
+}
+
 interface UploadResult {
   created: number;
   skipped: number;
   errors: string[];
   total: number;
+  created_rows: BulkRowDetail[];
+  skipped_rows: BulkRowDetail[];
+  error_rows: BulkRowDetail[];
 }
 
 interface HomeRecord {
@@ -78,12 +96,9 @@ const STANDARD_COLUMNS = [
 ];
 
 function mapCategoryLabel(cat: string | undefined): string {
-  if (!cat) return 'Public';
-  const lower = cat.toLowerCase();
-  if (lower.includes('csr') || lower.includes('institution')) return 'CSR';
-  if (lower.includes('monthly')) return 'Monthly';
-  if (lower.includes('annual') || lower.includes('yearly')) return 'Yearly';
-  return 'Public';
+  if (!cat) return '—';
+  // Keep Excel label as-is for preview; server normalizes to enum keys
+  return String(cat).trim();
 }
 
 export function BulkUploadDialog({ open, onOpenChange }: BulkUploadDialogProps) {
@@ -327,9 +342,14 @@ export function BulkUploadDialog({ open, onOpenChange }: BulkUploadDialogProps) 
     let totalCreated = 0;
     let totalSkipped = 0;
     const totalErrors: string[] = [];
+    const createdRows: BulkRowDetail[] = [];
+    const skippedRows: BulkRowDetail[] = [];
+    const errorRows: BulkRowDetail[] = [];
 
     for (let i = 0; i < batches.length; i++) {
-      const batch = batches[i].map(d => ({
+      const batchStart = i * BATCH_SIZE;
+      const batch = batches[i].map((d, idx) => ({
+        row: batchStart + idx + 1,
         name: d.name,
         phone: d.phone,
         email: d.email,
@@ -350,22 +370,68 @@ export function BulkUploadDialog({ open, onOpenChange }: BulkUploadDialogProps) 
 
       if (error) {
         totalErrors.push(error.message);
+        for (const d of batch) {
+          errorRows.push({
+            row: d.row,
+            name: d.name,
+            phone: d.phone,
+            email: d.email,
+            pan_number: d.pan_number,
+            aadhar_number: d.aadhar_number,
+            donor_category: d.donor_category,
+            address: d.address,
+            referred_by: d.referred_by,
+            notes: d.notes,
+            reason: error.message,
+          });
+        }
       } else if (res) {
         if (res.created) totalCreated += res.created;
         if (res.skipped) totalSkipped += res.skipped;
         if (res.errors?.length) totalErrors.push(...res.errors);
+        if (res.created_rows?.length) createdRows.push(...res.created_rows);
+        if (res.skipped_rows?.length) skippedRows.push(...res.skipped_rows);
+        if (res.error_rows?.length) errorRows.push(...res.error_rows);
       }
 
       setProgress(Math.round(((i + 1) / batches.length) * 100));
     }
 
-    setResult({ created: totalCreated, skipped: totalSkipped, errors: totalErrors, total: parsedDonors.length });
+    setResult({
+      created: totalCreated,
+      skipped: totalSkipped,
+      errors: totalErrors,
+      total: parsedDonors.length,
+      created_rows: createdRows,
+      skipped_rows: skippedRows,
+      error_rows: errorRows,
+    });
     setUploading(false);
     queryClient.invalidateQueries({ queryKey: ['donors'] });
 
     if (totalCreated > 0) {
       toast({ title: 'Upload Complete', description: `${totalCreated} donors created successfully` });
     }
+  };
+
+  const downloadRowsExcel = (rows: BulkRowDetail[], filename: string) => {
+    const sheetRows = rows.map((r) => ({
+      Row: r.row,
+      Name: r.name || '',
+      Phone: r.phone || '',
+      'E.Mail': r.email || '',
+      PAN: r.pan_number || '',
+      Aadhar: r.aadhar_number || '',
+      'Donor Category': r.donor_category || '',
+      'Donor Name & Address': r.address || '',
+      'Referred through': r.referred_by || '',
+      'Remarks if any': r.notes || '',
+      Reason: r.reason || '',
+    }));
+    const ws = XLSX.utils.json_to_sheet(sheetRows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Donors');
+    XLSX.writeFile(wb, filename);
   };
 
   return (
@@ -471,8 +537,8 @@ export function BulkUploadDialog({ open, onOpenChange }: BulkUploadDialogProps) 
           </div>
         ) : (
           /* Results */
-          <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-4">
+          <div className="space-y-4 flex-1 overflow-hidden flex flex-col min-h-0">
+            <div className="grid grid-cols-3 gap-4 shrink-0">
               <div className="text-center p-4 bg-green-50 rounded-lg border border-green-200">
                 <CheckCircle className="h-6 w-6 text-green-600 mx-auto mb-1" />
                 <p className="text-2xl font-bold text-green-700">{result.created}</p>
@@ -485,20 +551,146 @@ export function BulkUploadDialog({ open, onOpenChange }: BulkUploadDialogProps) 
               </div>
               <div className="text-center p-4 bg-red-50 rounded-lg border border-red-200">
                 <X className="h-6 w-6 text-red-600 mx-auto mb-1" />
-                <p className="text-2xl font-bold text-red-700">{result.errors.length}</p>
+                <p className="text-2xl font-bold text-red-700">{result.error_rows.length || result.errors.length}</p>
                 <p className="text-sm text-red-600">Errors</p>
               </div>
             </div>
 
-            {result.errors.length > 0 && (
-              <ScrollArea className="max-h-32 border rounded-md p-3">
-                {result.errors.map((err, i) => (
-                  <p key={i} className="text-sm text-destructive">{err}</p>
-                ))}
-              </ScrollArea>
-            )}
+            <div className="flex flex-wrap gap-2 shrink-0">
+              {result.created_rows.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadRowsExcel(result.created_rows, 'bulk-upload-created.xlsx')}
+                >
+                  <Download className="h-4 w-4 mr-1" /> Download created
+                </Button>
+              )}
+              {result.skipped_rows.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadRowsExcel(result.skipped_rows, 'bulk-upload-skipped.xlsx')}
+                >
+                  <Download className="h-4 w-4 mr-1" /> Download skipped
+                </Button>
+              )}
+              {result.error_rows.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadRowsExcel(result.error_rows, 'bulk-upload-errors.xlsx')}
+                >
+                  <Download className="h-4 w-4 mr-1" /> Download errors (re-upload)
+                </Button>
+              )}
+            </div>
 
-            <div className="flex justify-end">
+            <ScrollArea className="flex-1 border rounded-md min-h-[200px]">
+              <div className="p-3 space-y-4">
+                {result.created_rows.length > 0 && (
+                  <div>
+                    <p className="text-sm font-medium text-green-700 mb-2">
+                      Created ({result.created_rows.length})
+                    </p>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Row</TableHead>
+                          <TableHead>Name</TableHead>
+                          <TableHead>Phone</TableHead>
+                          <TableHead>Email</TableHead>
+                          <TableHead>Category</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {result.created_rows.map((r) => (
+                          <TableRow key={`c-${r.row}-${r.email || r.phone}`}>
+                            <TableCell>{r.row}</TableCell>
+                            <TableCell>{r.name || '—'}</TableCell>
+                            <TableCell>{r.phone || '—'}</TableCell>
+                            <TableCell className="max-w-[160px] truncate">{r.email || '—'}</TableCell>
+                            <TableCell>{r.donor_category || '—'}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+
+                {result.skipped_rows.length > 0 && (
+                  <div>
+                    <p className="text-sm font-medium text-amber-700 mb-2">
+                      Skipped ({result.skipped_rows.length})
+                    </p>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Row</TableHead>
+                          <TableHead>Name</TableHead>
+                          <TableHead>Phone</TableHead>
+                          <TableHead>Reason</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {result.skipped_rows.map((r) => (
+                          <TableRow key={`s-${r.row}-${r.phone || r.email}`}>
+                            <TableCell>{r.row}</TableCell>
+                            <TableCell>{r.name || '—'}</TableCell>
+                            <TableCell>{r.phone || '—'}</TableCell>
+                            <TableCell className="text-amber-800">{r.reason || 'Duplicate'}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+
+                {result.error_rows.length > 0 && (
+                  <div>
+                    <p className="text-sm font-medium text-destructive mb-2">
+                      Errors ({result.error_rows.length})
+                    </p>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Row</TableHead>
+                          <TableHead>Name</TableHead>
+                          <TableHead>Category</TableHead>
+                          <TableHead>Reason</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {result.error_rows.map((r) => (
+                          <TableRow key={`e-${r.row}-${r.name}`}>
+                            <TableCell>{r.row}</TableCell>
+                            <TableCell>{r.name || '—'}</TableCell>
+                            <TableCell>{r.donor_category || '—'}</TableCell>
+                            <TableCell className="text-destructive">{r.reason || '—'}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+
+                {result.created_rows.length === 0 &&
+                  result.skipped_rows.length === 0 &&
+                  result.error_rows.length === 0 &&
+                  result.errors.length > 0 && (
+                    <div className="space-y-1">
+                      {result.errors.map((err, i) => (
+                        <p key={i} className="text-sm text-destructive">{err}</p>
+                      ))}
+                    </div>
+                  )}
+              </div>
+            </ScrollArea>
+
+            <div className="flex justify-end shrink-0">
               <Button onClick={() => { onOpenChange(false); reset(); }}>Done</Button>
             </div>
           </div>

@@ -7,28 +7,15 @@ import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
-import { Loader2, ChevronDown, ChevronUp } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { DEMO_PASSWORD, getDemoAccountLabel, LEGACY_DEMO_ACCOUNTS } from '@/lib/devDemoAccounts';
+import { Loader2 } from 'lucide-react';
 
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isDemoOpen, setIsDemoOpen] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
-
-  const handleDemoLogin = (demoEmail: string) => {
-    setEmail(demoEmail);
-    setPassword(DEMO_PASSWORD);
-    setTimeout(() => {
-      const form = document.querySelector('form');
-      form?.requestSubmit();
-    }, 100);
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,37 +152,6 @@ const Login = () => {
                   Register here
                 </Link>
               </p>
-              
-              <Collapsible open={isDemoOpen} onOpenChange={setIsDemoOpen} className="w-full">
-                <CollapsibleTrigger asChild>
-                  <Button variant="ghost" size="sm" className="w-full text-xs text-muted-foreground gap-1">
-                    Demo Accounts
-                    {isDemoOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                  </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="space-y-1.5 pt-2">
-                  {LEGACY_DEMO_ACCOUNTS.map((account) => (
-                    <div key={account.email} className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-1.5">
-                      <Badge className={`${account.color} text-[10px] px-1.5 py-0 shrink-0`}>
-                        {getDemoAccountLabel(account.role)}
-                      </Badge>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-6 text-[10px] px-2 shrink-0"
-                        disabled={isSubmitting}
-                        onClick={() => handleDemoLogin(account.email)}
-                      >
-                        Login
-                      </Button>
-                    </div>
-                  ))}
-                  <p className="text-[10px] text-muted-foreground text-center pt-1">
-                    Password: {DEMO_PASSWORD}
-                  </p>
-                </CollapsibleContent>
-              </Collapsible>
             </CardFooter>
           </form>
         </Card>

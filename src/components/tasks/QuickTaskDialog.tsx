@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -32,6 +32,7 @@ import { formatUserRole } from '@/lib/roleLabels';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStaffUsers, useCreateTask } from '@/hooks/useTasks';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
 
@@ -56,16 +57,13 @@ export function QuickTaskDialog({ open, onOpenChange, onTaskCreate }: QuickTaskD
 
   const { data: staffUsers, isLoading: loadingStaff } = useStaffUsers();
   const createTask = useCreateTask();
+  const { trusts, defaultTrustId, isSingleTrust } = useSoleTrust();
 
-  // Fetch trusts
-  const { data: trusts } = useQuery({
-    queryKey: ['trusts'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('trusts').select('id, name');
-      if (error) throw error;
-      return data;
-    },
-  });
+  useEffect(() => {
+    if (defaultTrustId && !trustId) {
+      setTrustId(defaultTrustId);
+    }
+  }, [defaultTrustId, trustId]);
 
   // Fetch homes based on trust
   const { data: homes } = useQuery({
@@ -263,26 +261,28 @@ export function QuickTaskDialog({ open, onOpenChange, onTaskCreate }: QuickTaskD
           </div>
 
           {/* Trust & Project (Optional) */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Trust</Label>
-              <Select value={trustId} onValueChange={(value) => {
-                setTrustId(value);
-                setHomeId('');
-                setRelatedNeedId('');
-              }}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select trust" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(trusts || []).map(trust => (
-                    <SelectItem key={trust.id} value={trust.id}>
-                      {trust.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className={isSingleTrust ? 'space-y-4' : 'grid grid-cols-2 gap-4'}>
+            {!isSingleTrust && (
+              <div className="space-y-2">
+                <Label>Trust</Label>
+                <Select value={trustId} onValueChange={(value) => {
+                  setTrustId(value);
+                  setHomeId('');
+                  setRelatedNeedId('');
+                }}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select trust" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {trusts.map(trust => (
+                      <SelectItem key={trust.id} value={trust.id}>
+                        {trust.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label>Project</Label>

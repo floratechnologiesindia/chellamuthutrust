@@ -30,6 +30,7 @@ export interface FoodSlot {
   payment_status: string | null;
   amount_paid: number | null;
   payment_mode: string | null;
+  payment_reference?: string | null;
   donation_id?: string | null;
   cheque_number?: string | null;
   bank_name?: string | null;
@@ -46,6 +47,7 @@ export interface FoodSlot {
   completion_notes: string | null;
   completion_photos: string[] | null;
   completion_videos?: string[] | null;
+  media_link?: string | null;
   event_media_status?: 'PENDING' | 'APPROVED' | 'REJECTED' | null;
   event_media_submitted_at?: string | null;
   event_media_rejection_notes?: string | null;
@@ -237,6 +239,27 @@ export function useFoodSlot(slotId: string | null) {
   });
 }
 
+/** Booked food slots for the Payments page (all homes). */
+export function useFoodPaymentSlots() {
+  return useQuery({
+    queryKey: ['food-payment-slots'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('food_slots')
+        .select('*, profiles(name, email, phone)')
+        .in('status', ['BOOKED', 'PAID'])
+        .order('date', { ascending: false })
+        .limit(500);
+
+      if (error) throw error;
+      return ((data || []) as FoodSlotWithDonor[]).map((slot) => ({
+        ...slot,
+        donor_name: slot.donor_name || slot.profiles?.name || null,
+      }));
+    },
+  });
+}
+
 export function useCreateFoodSlot() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -417,6 +440,7 @@ export interface BulkBookFoodSlotsParams {
     payment_mode?: string | null;
     amount_paid?: number | null;
     donation_id?: string | null;
+    payment_reference?: string | null;
     cheque_number?: string | null;
     bank_name?: string | null;
     cheque_image_url?: string | null;
@@ -471,6 +495,7 @@ export function useBulkBookFoodSlots() {
           payment_mode: bookingData.payment_mode ?? null,
           amount_paid: slotAmountPaid,
           donation_id: bookingData.donation_id ?? null,
+          payment_reference: bookingData.payment_reference ?? null,
           cheque_number: bookingData.cheque_number ?? null,
           bank_name: bookingData.bank_name ?? null,
           cheque_image_url: bookingData.cheque_image_url ?? null,
@@ -571,12 +596,12 @@ export function useCompleteFoodSlot() {
       slotId,
       notes,
       photoUrls,
-      videoUrls = [],
+      mediaLink = '',
     }: {
       slotId: string;
       notes: string;
       photoUrls: string[];
-      videoUrls?: string[];
+      mediaLink?: string;
     }) => {
       const API_BASE = import.meta.env.VITE_API_URL || '/api';
       const {
@@ -588,7 +613,7 @@ export function useCompleteFoodSlot() {
           'Content-Type': 'application/json',
           ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
-        body: JSON.stringify({ photos: photoUrls, videos: videoUrls, notes }),
+        body: JSON.stringify({ photos: photoUrls, media_link: mediaLink, notes }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));

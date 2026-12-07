@@ -38,27 +38,28 @@ import {
   Trash2, 
   Users,
   MapPin,
-  Baby,
-  PersonStanding,
   Eye,
   LogIn,
   Loader2
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useHomes, useTrusts } from '@/hooks/useHomes';
+import { useHomes } from '@/hooks/useHomes';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { toast } from 'sonner';
 import { SuperAdminNav } from '@/components/layout/SuperAdminNav';
 import { supabase } from '@/integrations/supabase/client';
 import { useQueryClient } from '@tanstack/react-query';
-
-const homeTypeLabels: Record<string, string> = {
-  children_home: 'Children Home',
-  old_age_home: 'Old Age Home',
-  mixed: 'Mixed',
-  others: 'Others',
-};
+import { useHomeTypes } from '@/hooks/useHomeTypes';
+import { HOME_TYPE_OPTIONS, homeTypeLabel } from '@/lib/homeTypeConstants';
 
 const homeTypeColors: Record<string, string> = {
+  special_children: 'bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-300',
+  adolescents_id: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300',
+  homeless_mi: 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-300',
+  mi_adult: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-300',
+  women_suicide_loss: 'bg-rose-100 text-rose-800 dark:bg-rose-900 dark:text-rose-300',
+  vocational_mi: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900 dark:text-cyan-300',
+  awareness_mh: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-300',
   children_home: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300',
   old_age_home: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-300',
   mixed: 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-300',
@@ -76,7 +77,9 @@ const HomesList = () => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [impersonatingHomeId, setImpersonatingHomeId] = useState<string | null>(null);
   const { data: homes, isLoading: loadingHomes } = useHomes();
-  const { data: trusts, isLoading: loadingTrusts } = useTrusts();
+  const { trusts, isSingleTrust, isLoading: loadingTrusts } = useSoleTrust();
+  const { data: homeTypes = [] } = useHomeTypes();
+  const typeFilterOptions = homeTypes.length > 0 ? homeTypes : HOME_TYPE_OPTIONS;
 
   // Filter homes
   const filteredHomes = homes?.filter(home => {
@@ -160,7 +163,7 @@ const HomesList = () => {
         <div className="flex flex-col md:flex-row md:items-center md:justify-between mb-8">
           <div>
             <h1 className="text-3xl font-bold text-foreground">Project Management</h1>
-            <p className="text-muted-foreground mt-1">Manage all projects on the platform on the platform</p>
+            <p className="text-muted-foreground mt-1">Manage all projects on the platform</p>
           </div>
           <Button onClick={() => navigate('/super-admin/projects/new')} className="mt-4 md:mt-0">
             <Plus className="h-4 w-4 mr-2" />
@@ -169,7 +172,7 @@ const HomesList = () => {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
           <Card>
             <CardContent className="p-4">
               <div className="flex items-center justify-between">
@@ -189,40 +192,6 @@ const HomesList = () => {
             <CardContent className="p-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-muted-foreground">Children Capacity</p>
-                  {loadingHomes ? (
-                    <Skeleton className="h-8 w-16 mt-1" />
-                  ) : (
-                    <p className="text-2xl font-bold text-foreground">
-                      {homes?.reduce((sum, h) => sum + (h.capacity_children_male || 0) + (h.capacity_children_female || 0), 0) || 0}
-                    </p>
-                  )}
-                </div>
-                <Baby className="h-8 w-8 text-blue-500" />
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-muted-foreground">Elderly Capacity</p>
-                  {loadingHomes ? (
-                    <Skeleton className="h-8 w-16 mt-1" />
-                  ) : (
-                    <p className="text-2xl font-bold text-foreground">
-                      {homes?.reduce((sum, h) => sum + (h.capacity_elderly_male || 0) + (h.capacity_elderly_female || 0), 0) || 0}
-                    </p>
-                  )}
-                </div>
-                <PersonStanding className="h-8 w-8 text-purple-500" />
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between">
-                <div>
                   <p className="text-sm text-muted-foreground">Cities</p>
                   {loadingHomes ? (
                     <Skeleton className="h-8 w-16 mt-1" />
@@ -234,6 +203,25 @@ const HomesList = () => {
               </div>
             </CardContent>
           </Card>
+        </div>
+
+        {/* Project categories */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 mb-6">
+          {HOME_TYPE_OPTIONS.map((cat) => {
+            const count = homes?.filter((h) => h.type === cat.key).length || 0;
+            return (
+              <Card key={cat.key} className="border-muted">
+                <CardContent className="p-3">
+                  <p className="text-xs text-muted-foreground leading-snug min-h-[2.5rem]">{cat.label}</p>
+                  {loadingHomes ? (
+                    <Skeleton className="h-7 w-10 mt-1" />
+                  ) : (
+                    <p className="text-xl font-bold text-foreground mt-1">{count}</p>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
 
         {/* Filters */}
@@ -255,23 +243,26 @@ const HomesList = () => {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Types</SelectItem>
-                  <SelectItem value="children_home">Children Home</SelectItem>
-                  <SelectItem value="old_age_home">Old Age Home</SelectItem>
-                  <SelectItem value="mixed">Mixed</SelectItem>
-                  <SelectItem value="others">Others</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={selectedTrust} onValueChange={setSelectedTrust}>
-                <SelectTrigger className="w-full md:w-[200px]">
-                  <SelectValue placeholder="Filter by trust" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Trusts</SelectItem>
-                  {trusts?.map(trust => (
-                    <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
+                  {typeFilterOptions.map((ht) => (
+                    <SelectItem key={ht.key} value={ht.key}>
+                      {ht.label}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {!isSingleTrust && (
+                <Select value={selectedTrust} onValueChange={setSelectedTrust}>
+                  <SelectTrigger className="w-full md:w-[200px]">
+                    <SelectValue placeholder="Filter by trust" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Trusts</SelectItem>
+                    {trusts.map(trust => (
+                      <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -294,7 +285,7 @@ const HomesList = () => {
                   <TableRow>
                     <TableHead>Project</TableHead>
                     <TableHead>Type</TableHead>
-                    <TableHead>Trust</TableHead>
+                    {!isSingleTrust && <TableHead>Trust</TableHead>}
                     <TableHead>Location</TableHead>
                     <TableHead>Capacity</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -324,14 +315,16 @@ const HomesList = () => {
                       </TableCell>
                       <TableCell>
                         <Badge className={homeTypeColors[home.type] || homeTypeColors.others}>
-                          {homeTypeLabels[home.type] || home.type}
+                          {homeTypeLabel(home.type)}
                         </Badge>
                       </TableCell>
-                      <TableCell>
-                        <span className="text-sm text-muted-foreground">
-                          {home.trusts?.name || 'N/A'}
-                        </span>
-                      </TableCell>
+                      {!isSingleTrust && (
+                        <TableCell>
+                          <span className="text-sm text-muted-foreground">
+                            {home.trusts?.name || 'N/A'}
+                          </span>
+                        </TableCell>
+                      )}
                       <TableCell>
                         <div className="flex items-center gap-1 text-sm text-muted-foreground">
                           <MapPin className="h-3 w-3" />

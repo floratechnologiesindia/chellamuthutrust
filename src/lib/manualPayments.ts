@@ -16,8 +16,3 @@ export function isOnlinePaymentEnabled(): boolean {
 export function isDevOtpVisible(): boolean {
   return import.meta.env.VITE_SHOW_DEV_OTP === 'true' || import.meta.env.DEV;
 }
-
-/** One-click demo staff logins on the app portal sign-in page */
-export function isDevLoginVisible(): boolean {
-  return import.meta.env.VITE_SHOW_DEV_OTP === 'true' || import.meta.env.DEV;
-}

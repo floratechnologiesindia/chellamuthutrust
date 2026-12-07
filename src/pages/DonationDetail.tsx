@@ -15,7 +15,8 @@ import {
   Clock,
   CheckCircle2,
   RefreshCcw,
-  MapPin
+  MapPin,
+  Video,
 } from 'lucide-react';
 import { useDonation, useDonationPayments } from '@/hooks/useDonations';
 import { PaymentProgressChart } from '@/components/donations/PaymentProgressChart';
@@ -294,6 +295,38 @@ const DonationDetail = () => {
                     <div>
                       <span className="text-sm text-muted-foreground">Note</span>
                       <p className="text-sm italic mt-1">"{donation.occasion_note}"</p>
+                    </div>
+                  </>
+                )}
+                {need?.event_media_status === 'APPROVED' &&
+                  ((need?.completion_photos?.length || 0) > 0 || Boolean((need as { media_link?: string })?.media_link)) && (
+                  <>
+                    <Separator />
+                    <div className="space-y-2">
+                      <span className="text-sm text-muted-foreground">Event photos</span>
+                      {(need?.completion_photos?.length || 0) > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {need!.completion_photos!.map((url) => (
+                            <a key={url} href={url} target="_blank" rel="noreferrer" className="h-16 w-16 rounded-md overflow-hidden border hover:opacity-90">
+                              <img src={url} alt="" className="h-full w-full object-cover" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                      {(need as { media_link?: string })?.media_link && (
+                        <a
+                          href={(need as { media_link?: string }).media_link!}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center gap-2 text-sm text-primary hover:underline"
+                        >
+                          <Video className="h-4 w-4" />
+                          Open media link
+                        </a>
+                      )}
+                      {need?.completion_notes && (
+                        <p className="text-xs text-muted-foreground">{need.completion_notes}</p>
+                      )}
                     </div>
                   </>
                 )}

@@ -4,7 +4,7 @@ import { authenticate, authorize, AuthRequest, signToken } from '../middleware/a
 import { AppError } from '../middleware/errorHandler.js';
 import {
   registerUser, loginUser, createUserByAdmin, resetUserPassword,
-  requestPasswordReset, resetPasswordWithToken, deleteDonor,
+  requestPasswordReset, resetPasswordWithToken, deleteDonor, deleteStaff,
   requestDonorOtp, verifyDonorOtp,
   requestDonorEmailOtp, verifyDonorEmailOtp,
   serializeUserForClient,
@@ -12,6 +12,7 @@ import {
 import { toApiDoc } from '../utils/serializers.js';
 import { User } from '../models/User.js';
 import { listAssignmentsForUser, resolvePrimarySocialWorkerIdForHome } from '../services/projectAssignment.service.js';
+import { staffPortalBaseUrl } from '../utils/portalUrls.js';
 
 const router = Router();
 
@@ -101,6 +102,13 @@ router.post('/reset-user-password', authenticate, authorize('super_admin'), asyn
   res.json(result);
 }));
 
+router.post('/delete-staff', authenticate, authorize('super_admin'), asyncHandler(async (req: AuthRequest, res: Response) => {
+  const { userId } = req.body;
+  if (!userId) throw new AppError('userId is required');
+  const result = await deleteStaff(userId);
+  res.json(result);
+}));
+
 router.post('/delete-donor', authenticate, authorize('super_admin'), asyncHandler(async (req: AuthRequest, res: Response) => {
   const { donorId } = req.body;
   if (!donorId) throw new AppError('donorId is required');
@@ -125,7 +133,7 @@ router.post('/impersonate-home', authenticate, authorize('super_admin'), asyncHa
     token,
     email: warden.email,
     home_name: home?.name,
-    redirect_url: `${process.env.CLIENT_URL || 'http://localhost:8080'}/warden`,
+    redirect_url: `${staffPortalBaseUrl()}/warden`,
   });
 }));
 

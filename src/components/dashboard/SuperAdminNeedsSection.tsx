@@ -43,7 +43,7 @@ import { useNavigate } from 'react-router-dom';
 import { useNeeds, useUpdateNeed, NeedWithRelations } from '@/hooks/useNeeds';
 import { useHomes } from '@/hooks/useHomes';
 import { useCategories } from '@/hooks/useCategories';
-import { useTrusts } from '@/hooks/useHomes';
+import { useSoleTrust } from '@/hooks/useSoleTrust';
 import { NeedsCalendar } from '@/components/needs/NeedsCalendar';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
@@ -67,7 +67,7 @@ export const SuperAdminNeedsSection = () => {
   });
   const { data: homes = [], isLoading: loadingHomes } = useHomes(trustFilter !== 'all' ? trustFilter : undefined);
   const { data: categories = [] } = useCategories();
-  const { data: trusts = [] } = useTrusts();
+  const { trusts, isSingleTrust } = useSoleTrust();
   const updateNeed = useUpdateNeed();
 
   // Filter by search
@@ -234,17 +234,19 @@ export const SuperAdminNeedsSection = () => {
                 />
               </div>
             </div>
-            <Select value={trustFilter} onValueChange={(v) => { setTrustFilter(v); setHomeFilter('all'); }}>
-              <SelectTrigger className="w-full md:w-48">
-                <SelectValue placeholder="All Trusts" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Trusts</SelectItem>
-                {trusts.map(trust => (
-                  <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {!isSingleTrust && (
+              <Select value={trustFilter} onValueChange={(v) => { setTrustFilter(v); setHomeFilter('all'); }}>
+                <SelectTrigger className="w-full md:w-48">
+                  <SelectValue placeholder="All Trusts" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Trusts</SelectItem>
+                  {trusts.map(trust => (
+                    <SelectItem key={trust.id} value={trust.id}>{trust.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Select value={homeFilter} onValueChange={setHomeFilter}>
               <SelectTrigger className="w-full md:w-48">
                 <SelectValue placeholder="All Projects" />

@@ -16,7 +16,19 @@ export interface IUser {
   trust_id?: string;
   home_id?: string;
   organization?: string;
-  donor_category?: 'monthly' | 'yearly' | 'public' | 'csr';
+  /** Donor Type keys (legacy field name donor_category). */
+  donor_category?:
+    | 'regular_annual'
+    | 'regular_monthly'
+    | 'new_donor'
+    | 'csr_regular'
+    | 'csr_new'
+    | 'corpus'
+    | 'monthly'
+    | 'yearly'
+    | 'public'
+    | 'csr';
+  title?: 'Mr' | 'Mrs' | 'Ms';
   address?: string;
   city?: string;
   state?: string;
@@ -31,6 +43,7 @@ export interface IUser {
   donor_frequency?: 'MONTHLY' | 'ANNUAL' | 'ONE_TIME';
   religion?: string;
   referred_by?: string;
+  employee_code?: string;
   email_verified?: boolean;
   email_verified_at?: Date;
   resetToken?: string;
@@ -56,13 +69,29 @@ const userSchema = new Schema<IUser>(
     trust_id: String,
     home_id: String,
     organization: String,
-    donor_category: { type: String, enum: ['monthly', 'yearly', 'public', 'csr'] },
+    donor_category: {
+      type: String,
+      enum: [
+        'regular_annual',
+        'regular_monthly',
+        'new_donor',
+        'csr_regular',
+        'csr_new',
+        'corpus',
+        // legacy values until migration runs
+        'monthly',
+        'yearly',
+        'public',
+        'csr',
+      ],
+    },
+    title: { type: String, enum: ['Mr', 'Mrs', 'Ms', 'M.S'] },
     address: String,
     city: String,
     state: String,
     pincode: String,
-    pan_number: String,
-    aadhar_number: String,
+    pan_number: { type: String, sparse: true },
+    aadhar_number: { type: String, sparse: true },
     requires_80g: Boolean,
     notes: String,
     working_sector: { type: String, enum: ['private', 'govt', 'others'] },
@@ -71,6 +100,7 @@ const userSchema = new Schema<IUser>(
     donor_frequency: { type: String, enum: ['MONTHLY', 'ANNUAL', 'ONE_TIME'] },
     religion: String,
     referred_by: String,
+    employee_code: String,
     email_verified: { type: Boolean, default: false },
     email_verified_at: Date,
     resetToken: { type: String, select: false },
@@ -86,5 +116,22 @@ const userSchema = new Schema<IUser>(
 userSchema.virtual('id').get(function () {
   return this._id;
 });
+
+userSchema.index(
+  { pan_number: 1 },
+  {
+    unique: true,
+    sparse: true,
+    partialFilterExpression: { pan_number: { $type: 'string', $gt: '' } },
+  },
+);
+userSchema.index(
+  { aadhar_number: 1 },
+  {
+    unique: true,
+    sparse: true,
+    partialFilterExpression: { aadhar_number: { $type: 'string', $gt: '' } },
+  },
+);
 
 export const User = mongoose.model<IUser>('User', userSchema);

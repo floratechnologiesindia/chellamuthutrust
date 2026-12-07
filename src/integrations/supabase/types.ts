@@ -1512,6 +1512,12 @@ export type Database = {
         | "mixed"
         | "others"
         | "special_children"
+        | "adolescents_id"
+        | "homeless_mi"
+        | "mi_adult"
+        | "women_suicide_loss"
+        | "vocational_mi"
+        | "awareness_mh"
       need_status:
         | "OPEN"
         | "PARTIAL"
@@ -1687,6 +1693,12 @@ export const Constants = {
         "mixed",
         "others",
         "special_children",
+        "adolescents_id",
+        "homeless_mi",
+        "mi_adult",
+        "women_suicide_loss",
+        "vocational_mi",
+        "awareness_mh",
       ],
       need_status: [
         "OPEN",

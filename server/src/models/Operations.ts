@@ -24,7 +24,16 @@ export interface INeed {
   product_name?: string; product_unit?: string; product_specification?: string; product_link?: string; estimated_unit_price?: number;
   photo_urls?: string[]; quotation_urls?: string[]; staff_name?: string; submitter_email?: string;
   approval_status?: string; approved_by?: string; approved_at?: string; approval_notes?: string; fulfillment_details?: string;
-  completion_photos?: string[]; completion_notes?: string; report_sent_at?: string;
+  completion_photos?: string[]; completion_videos?: string[]; media_link?: string; completion_notes?: string; report_sent_at?: string;
+  event_media_status?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  event_media_submitted_at?: string;
+  event_media_approved_at?: string;
+  event_media_approved_by?: string;
+  event_media_rejection_notes?: string;
+  photos_shared_at?: string;
+  media_purged_at?: string;
+  /** Display order for donor-visible requirements (lower = first). */
+  sort_order?: number;
   created_at: Date; updated_at: Date;
 }
 
@@ -39,7 +48,11 @@ const needSchema = new Schema<INeed>({
   product_name: String, product_unit: String, product_specification: String, product_link: String, estimated_unit_price: Number,
   photo_urls: [String], quotation_urls: [String], staff_name: String, submitter_email: String,
   approval_status: String, approved_by: String, approved_at: String, approval_notes: String, fulfillment_details: String,
-  completion_photos: [String], completion_notes: String, report_sent_at: String,
+  completion_photos: [String], completion_videos: [String], media_link: String, completion_notes: String, report_sent_at: String,
+  event_media_status: String, event_media_submitted_at: String,
+  event_media_approved_at: String, event_media_approved_by: String,
+  event_media_rejection_notes: String, photos_shared_at: String, media_purged_at: String,
+  sort_order: { type: Number, default: 0, index: true },
 }, timestamps);
 
 export const Need = mongoose.model<INeed>('Need', needSchema);
