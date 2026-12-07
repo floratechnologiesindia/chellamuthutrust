@@ -296,6 +296,38 @@ export function MultiSlotBookingDialog({
     );
   };
 
+  /** One concise purpose for the whole booking (used in the payment-link WhatsApp/email). */
+  const resolveBookingPurpose = (): string => {
+    if (step === 'same') {
+      return purposeEdited
+        ? purpose
+        : buildPurposeForAllSlots(occasion, customOccasion, personName, outsideMealType);
+    }
+    const detailsList = selectedSlots.map((slot) =>
+      perSlotDetails.get(`${slot.date}-${slot.homeId}-${slot.timeSlot}`),
+    );
+    const purposes = [...new Set(detailsList.map((d) => d?.purpose?.trim() || ''))];
+    if (purposes.length === 1 && purposes[0]) return purposes[0];
+    const occasionKeys = [
+      ...new Set(detailsList.map((d) => `${d?.occasion || ''}|${d?.customOccasion || ''}|${d?.personName || ''}`)),
+    ];
+    const sharedDetails = occasionKeys.length === 1 ? detailsList[0] : undefined;
+    return buildStaffFoodPurposeForSlots({
+      slots: selectedSlots.map((slot, i) => ({
+        homeName: slot.homeName,
+        timeSlot: bookingTimeSlot(slot),
+        outsideMealType:
+          isOutsideFoodBooking || slot.timeSlot === 'OUTSIDE_FOOD'
+            ? mealTypeForSlot(slot, detailsList[i]?.outsideMealType)
+            : undefined,
+        eventDate: slot.date,
+      })),
+      occasion: sharedDetails?.occasion || '',
+      customOccasion: sharedDetails?.customOccasion,
+      personName: sharedDetails?.personName,
+    });
+  };
+
   const buildPurposeForSlot = (
     slot: SelectedSlot,
     occasionValue: string,
@@ -705,12 +737,6 @@ export function MultiSlotBookingDialog({
       })
     ) {
       try {
-        const slotSummary = selectedSlots
-          .map(
-            (s) =>
-              `${format(new Date(s.date), 'dd MMM yyyy')} — ${s.homeName} — ${TIME_SLOT_LABELS[s.timeSlot]}`,
-          )
-          .join('\n');
         const mealBreakupMap = new Map<string, { label: string; qty: number; unit: number }>();
         for (const s of selectedSlots) {
           const label = TIME_SLOT_LABELS[bookingTimeSlot(s)] || TIME_SLOT_LABELS[s.timeSlot];
@@ -728,6 +754,7 @@ export function MultiSlotBookingDialog({
         });
         const homeNames = [...new Set(selectedSlots.map((s) => s.homeName).filter(Boolean))].join(', ');
         const dates = [...new Set(selectedSlots.map((s) => format(new Date(s.date), 'dd MMM yyyy')))].join(', ');
+        const bookingPurpose = resolveBookingPurpose();
 
         await sendBookingPaymentNotifications({
           donorEmail: donor.email,
@@ -736,7 +763,8 @@ export function MultiSlotBookingDialog({
           donationId,
           amount: effectiveAmount,
           homeName: homeNames || 'Project',
-          eventDescription: `Food Sponsorship:\n${slotSummary}\n\nEvent breakup:\n${breakupLines.join('\n')}\nTotal: ₹${effectiveAmount.toLocaleString('en-IN')}/-`,
+          eventDescription: `Purpose: ${bookingPurpose}\n\nEvent breakup:\n${breakupLines.join('\n')}\nTotal: ₹${effectiveAmount.toLocaleString('en-IN')}/-`,
+          purpose: bookingPurpose,
           date: dates,
           useAskEvaTemplate: true,
         });

@@ -5,6 +5,7 @@ import {
   buildStaffFoodPurpose,
   getHomeFoodCategory,
 } from '@/lib/foodSponsorshipPurpose';
+import { buildFoodPurpose, buildOccasionClause } from '@/lib/foodPurposeCore';
 import {
   foodMealPhrase,
   type OutsideMealType,
@@ -43,6 +44,31 @@ export function mealPhraseForSlot(
     return foodMealPhrase(timeSlot, outsideMealType);
   }
   return MEAL_PHRASE[timeSlot] || (slotLabel || 'a meal').toLowerCase();
+}
+
+/**
+ * Donor multi-slot checkout purpose: meals said together, each date once,
+ * projects grouped (same rules as the staff booking dialog).
+ */
+export function buildFoodDonationPurposeForItems(params: {
+  items: Array<{ homeName: string; timeSlot: FoodTimeSlot; date: string; outsideMealType?: OutsideMealType }>;
+  details: Pick<FoodDonationDetails, 'occasion_type' | 'occasion_note' | 'donation_for'>;
+}): string {
+  const occasionType = params.details.occasion_type;
+  return buildFoodPurpose({
+    slots: params.items.map((i) => ({
+      homeName: i.homeName,
+      timeSlot: i.timeSlot,
+      outsideMealType: i.outsideMealType,
+      date: i.date,
+    })),
+    occasionClause: buildOccasionClause({
+      occasion: DONOR_TO_STAFF_OCCASION[occasionType] || 'Others',
+      customOccasion: occasionType === 'other' ? params.details.occasion_note : undefined,
+      personName: params.details.donation_for,
+      ownerFallback: 'your',
+    }),
+  });
 }
 
 /** Auto-generated donor-facing summary sentence for food donations. */

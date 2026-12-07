@@ -132,7 +132,9 @@ router.post(
       paymentLink,
       fallbackMessage,
       useAskEvaTemplate,
+      purpose,
     } = req.body as {
+      purpose?: string;
       phone?: string;
       donorName?: string;
       homeName?: string;
@@ -158,6 +160,7 @@ router.post(
           date: date || '',
           amount: Number(amount) || 0,
           paymentLink,
+          purpose,
         });
         return res.json({ ...result, via: 'askeva_template' });
       } catch (err) {

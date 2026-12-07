@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { env } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { toWhatsAppParam } from '../utils/foodPurpose.js';
 
 function getTransporter() {
   if (!env.gmailUser || !env.gmailAppPassword) return null;
@@ -171,6 +172,9 @@ export async function sendAskEvaThankYouLetter(params: {
  * {{5}}
  *
  * Thank you for your support.
+ *
+ * With ASKEVA_FOOD_PAYMENT_LINK_PURPOSE=true the template must also have {{6}} for the purpose,
+ * e.g. a line "Purpose: {{6}}" between Amount and the payment link.
  */
 export async function sendAskEvaFoodPaymentLink(params: {
   phone: string;
@@ -179,6 +183,7 @@ export async function sendAskEvaFoodPaymentLink(params: {
   date: string;
   amount: number;
   paymentLink: string;
+  purpose?: string;
   templateName?: string;
 }) {
   const templateName =
@@ -207,6 +212,58 @@ export async function sendAskEvaFoodPaymentLink(params: {
             { type: 'text', text: date },
             { type: 'text', text: amount },
             { type: 'text', text: paymentLink },
+            ...(env.askevaFoodPaymentLinkPurpose
+              ? [{ type: 'text', text: toWhatsAppParam(params.purpose || 'Food sponsorship') }]
+              : []),
+          ],
+        },
+      ],
+    },
+  });
+}
+
+/**
+ * AskEva Utility template (register as `food_sponsorship_ack` or ASKEVA_FOOD_ACK_TEMPLATE):
+ *
+ * Dear {{1}},
+ *
+ * Greetings from M.S. Chellamuthu Trust and Research Foundation!
+ *
+ * Thank you for registering your food sponsorship with us. We are grateful for your generous contribution of ₹{{2}}.
+ *
+ * Purpose: {{3}}
+ *
+ * Your kindness will help us serve those in need with dignity and care.
+ *
+ * With gratitude,
+ * M.S. Chellamuthu Trust and Research Foundation
+ *
+ * {{3}} is one line (no line breaks allowed in parameters) and capped at 1000 characters.
+ */
+export async function sendAskEvaFoodAcknowledgement(params: {
+  phone: string;
+  donorName: string;
+  amount: number;
+  purpose: string;
+  templateName?: string;
+}) {
+  const templateName = params.templateName || env.askevaFoodAckTemplate || 'food_sponsorship_ack';
+  return postAskEva({
+    to: cleanWhatsAppPhone(params.phone),
+    type: 'template',
+    template: {
+      name: templateName,
+      language: {
+        policy: 'deterministic',
+        code: env.askevaTemplateLang,
+      },
+      components: [
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: toWhatsAppParam(params.donorName || 'Donor', 60) },
+            { type: 'text', text: Math.round(params.amount || 0).toLocaleString('en-IN') },
+            { type: 'text', text: toWhatsAppParam(params.purpose || 'Food sponsorship') },
           ],
         },
       ],

@@ -42,6 +42,16 @@ export const env = {
   askevaFoodPaymentLinkTemplate:
     process.env.ASKEVA_FOOD_PAYMENT_LINK_TEMPLATE || 'food_payment_link',
   /**
+   * AskEva Utility template for food sponsorship acknowledgements.
+   * Body params: {{1}} donor name, {{2}} amount, {{3}} purpose (one line, ≤ 1000 chars).
+   */
+  askevaFoodAckTemplate: process.env.ASKEVA_FOOD_ACK_TEMPLATE || 'food_sponsorship_ack',
+  /**
+   * Set to true once the payment-link template has a 6th body variable {{6}} for the purpose.
+   * Leave false while the approved template only has 5 variables.
+   */
+  askevaFoodPaymentLinkPurpose: process.env.ASKEVA_FOOD_PAYMENT_LINK_PURPOSE === 'true',
+  /**
    * Marketing promo: header IMAGE, body {{1}} name {{2}} content, Visit Website button dynamic suffix.
    */
   askevaPromotionTemplate: process.env.ASKEVA_PROMOTION_TEMPLATE || 'donor_promotion',

@@ -19,7 +19,7 @@ import { invalidateDonorNotifications } from '@/hooks/useNotifications';
 import { getRazorpayDonorEmail } from '@/lib/donorEmail';
 import { apiFetch } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
-import { buildFoodDonationSummary, FOOD_OCCASION_LABELS } from '@/lib/foodDonationSummary';
+import { buildFoodDonationPurposeForItems, FOOD_OCCASION_LABELS } from '@/lib/foodDonationSummary';
 import { formatCartMealLabel, type DonorFoodCartItem } from '@/lib/donorFoodCart';
 import { DONOR_FOOD_COPY } from '@/lib/donorFoodCopy';
 
@@ -91,12 +91,7 @@ export function DonorFoodMultiSlotCheckout({
       : undefined;
 
   const sharedReason = donationDetails
-    ? buildFoodDonationSummary({
-        homeName: homeNames.join(', '),
-        timeSlot: first.timeSlot,
-        slotLabel: `${items.length} meals`,
-        details: donationDetails,
-      })
+    ? buildFoodDonationPurposeForItems({ items, details: donationDetails })
     : undefined;
 
   const refreshFoodSlots = async () => {

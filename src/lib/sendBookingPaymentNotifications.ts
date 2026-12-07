@@ -16,6 +16,8 @@ export async function sendBookingPaymentNotifications(params: {
   homeName: string;
   eventDescription?: string;
   date: string;
+  /** Concise booking purpose (one line); sent as a WhatsApp template parameter when enabled. */
+  purpose?: string;
   /** Prefer AskEva approved template when available */
   useAskEvaTemplate?: boolean;
 }): Promise<{ emailSent: boolean; whatsappSent: boolean }> {
@@ -65,6 +67,7 @@ Thank you for your generous support!`;
           date: params.date,
           amount: params.amount,
           paymentLink,
+          purpose: params.purpose,
           fallbackMessage: message,
           useAskEvaTemplate: params.useAskEvaTemplate !== false,
         }),

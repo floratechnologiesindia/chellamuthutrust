@@ -2,21 +2,17 @@ import { FoodSlot, IFoodSlot } from '../models/Finance.js';
 import { Home } from '../models/Core.js';
 import { User } from '../models/User.js';
 import { AppError } from '../middleware/errorHandler.js';
-import { sendDonorEmail, sendWhatsApp } from './integrations.service.js';
+import {
+  sendAskEvaFoodAcknowledgement,
+  sendDonorEmail,
+  sendWhatsApp,
+} from './integrations.service.js';
+import { env } from '../config/env.js';
+import { buildFoodPurpose, buildOccasionClause, type PurposeSlot } from '../utils/foodPurpose.js';
 import { formatInr, notifyDonor, timeSlotLabel, DONOR_NOTIFICATION_TYPES } from './donorNotification.service.js';
 import { formatDonorSalutationTitle } from '../utils/donorType.js';
 
 const TRUST_NAME = 'M.S. Chellamuthu Trust and Research Foundation';
-
-function formatEventDate(date?: string): string {
-  if (!date) return '';
-  const d = new Date(`${date}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return date;
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  return `${dd}.${mm}.${yyyy}`;
-}
 
 /** Turn stored purpose/reason into the clause used after "contribution of ₹X". */
 export function sponsorshipDetailClause(reason: string): string {
@@ -29,28 +25,41 @@ export function sponsorshipDetailClause(reason: string): string {
   return `towards ${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;
 }
 
+function slotPurposeInput(slot: IFoodSlot, homeName: string): PurposeSlot {
+  return {
+    homeName: homeName || 'our project',
+    timeSlot: slot.time_slot,
+    outsideMealType: slot.time_slot === 'OUTSIDE_FOOD' ? slot.meal_type : null,
+    date: slot.date,
+  };
+}
+
+function slotOccasionClause(slot: IFoodSlot): string {
+  const occasion = slot.sponsor_for?.trim() || slot.occasion_type?.replace(/_/g, ' ') || '';
+  return buildOccasionClause({
+    occasion,
+    customOccasion: slot.occasion_note,
+    personName: slot.donate_on_behalf_of,
+  });
+}
+
 export function buildDetailFromSlot(slot: IFoodSlot, homeName: string): string {
   if (slot.reason?.trim()) {
     return sponsorshipDetailClause(slot.reason);
   }
+  return sponsorshipDetailClause(
+    buildFoodPurpose({
+      slots: [slotPurposeInput(slot, homeName)],
+      occasionClause: slotOccasionClause(slot),
+    }),
+  );
+}
 
-  const meal =
-    slot.time_slot === 'OUTSIDE_FOOD' && slot.meal_type
-      ? slot.meal_type.toLowerCase()
-      : timeSlotLabel(slot.time_slot).toLowerCase();
-  const home = homeName || 'our project';
-  const person = slot.donate_on_behalf_of?.trim();
-  const occasion = slot.sponsor_for?.trim() || slot.occasion_type?.replace(/_/g, ' ') || 'your occasion';
-  const eventDate = formatEventDate(slot.date);
-
-  let clause = `towards providing ${meal} at ${home}`;
-  if (person) {
-    clause += ` on the occasion of ${person}'s ${occasion.toLowerCase()}`;
-  } else {
-    clause += ` on the occasion of ${occasion.toLowerCase()}`;
-  }
-  if (eventDate) clause += ` (${eventDate})`;
-  return clause;
+/** "towards providing …" → "Towards providing ….", for a standalone Purpose line. */
+export function detailClauseToSentence(clause: string): string {
+  const trimmed = clause.trim().replace(/\.$/, '');
+  if (!trimmed) return '';
+  return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}.`;
 }
 
 const MEAL_LABELS: Record<string, string> = {
@@ -129,13 +138,28 @@ ${TRUST_NAME}`;
   };
 }
 
+/**
+ * One concise clause for all slots in a booking.
+ * If every slot carries the same saved purpose (staff "same for all" / donor checkout),
+ * that text is used as-is so staff edits are respected. Otherwise the purpose is rebuilt
+ * from the slots: meals together, each date once, projects grouped.
+ */
 function combineDetailClauses(slots: IFoodSlot[], homeNames: Map<string, string>): string {
-  const clauses = slots.map((slot) =>
-    buildDetailFromSlot(slot, homeNames.get(slot.home_id) || 'our project'),
+  const reasons = [...new Set(slots.map((s) => s.reason?.trim() || ''))];
+  if (reasons.length === 1 && reasons[0]) {
+    return sponsorshipDetailClause(reasons[0]);
+  }
+  if (slots.length === 1) {
+    return buildDetailFromSlot(slots[0]!, homeNames.get(slots[0]!.home_id) || 'our project');
+  }
+
+  const occasionClauses = [...new Set(slots.map(slotOccasionClause))];
+  return sponsorshipDetailClause(
+    buildFoodPurpose({
+      slots: slots.map((s) => slotPurposeInput(s, homeNames.get(s.home_id) || 'our project')),
+      occasionClause: occasionClauses.length === 1 ? occasionClauses[0] : undefined,
+    }),
   );
-  const unique = [...new Set(clauses)];
-  if (unique.length === 1) return unique[0];
-  return `towards your food sponsorships: ${unique.join('; ')}`;
 }
 
 export async function sendFoodSponsorshipAcknowledgement(
@@ -196,7 +220,17 @@ export async function sendFoodSponsorshipAcknowledgement(
 
   if (donor.phone) {
     try {
-      await sendWhatsApp(donor.phone, text);
+      if (env.askevaToken) {
+        // AskEva only sends approved templates: name, amount and purpose go in as parameters.
+        await sendAskEvaFoodAcknowledgement({
+          phone: donor.phone,
+          donorName: donor.name || 'Donor',
+          amount: resolvedTotal,
+          purpose: detailClauseToSentence(detailClause),
+        });
+      } else {
+        await sendWhatsApp(donor.phone, text);
+      }
       whatsappSent = true;
     } catch (err) {
       console.error('[food-ack] whatsapp failed:', err);
