@@ -150,7 +150,8 @@ export function GoogleSignInButton({ onSuccess, onError }: GoogleSignInButtonPro
           },
         });
 
-        const width = Math.min(Math.max(container.offsetWidth || 320, 220), 400);
+        const measured = Math.floor(container.getBoundingClientRect().width || container.offsetWidth || 356);
+        const width = Math.min(Math.max(measured, 240), 400);
         window.google.accounts.id.renderButton(container, {
           type: 'standard',
           theme: 'outline',

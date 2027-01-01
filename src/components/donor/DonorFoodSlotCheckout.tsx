@@ -296,7 +296,7 @@ export const DonorFoodSlotCheckout = ({
     return (
       <DonorOtpAuth
         onVerified={handleOtpVerified}
-        submitLabel="Send OTP & Continue"
+        submitLabel="Send OTP"
         phoneOnly
       />
     );

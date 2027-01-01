@@ -29,7 +29,7 @@ const CHANNEL_OPTIONS: Array<{
 
 export const DonorOtpAuth = ({
   onVerified,
-  submitLabel,
+  submitLabel = 'Send OTP',
   phoneOnly = false,
   className,
 }: DonorOtpAuthProps) => {
@@ -57,26 +57,12 @@ export const DonorOtpAuth = ({
     (!needsWhatsApp || Boolean(phone.trim())) &&
     (!needsEmail || Boolean(email.trim()));
 
-  const resolvedSubmitLabel =
-    submitLabel ||
-    (channel === 'whatsapp'
-      ? 'Send OTP to WhatsApp'
-      : channel === 'email'
-        ? 'Send OTP to Email'
-        : 'Send OTP to WhatsApp & Email');
-
   const subtitleText =
     channel === 'whatsapp'
-      ? phoneOnly
-        ? 'Enter your WhatsApp number. We’ll send a one-time code to verify you.'
-        : 'Enter your name and WhatsApp number. We’ll send a one-time code to verify you.'
+      ? 'We’ll send a 6-digit verification code to your WhatsApp.'
       : channel === 'email'
-        ? phoneOnly
-          ? 'Enter your email address. We’ll send a one-time code to verify you.'
-          : 'Enter your name and email address. We’ll send a one-time code to verify you.'
-        : phoneOnly
-          ? 'Enter your WhatsApp number and email. We’ll send the same one-time code to both.'
-          : 'Enter your name, WhatsApp number, and email. We’ll send the same one-time code to both.';
+        ? 'We’ll send a 6-digit verification code to your email.'
+        : 'We’ll send the same 6-digit code to both WhatsApp & email.';
 
   const handleChannelChange = (next: DonorOtpChannel) => {
     setChannel(next);
@@ -137,23 +123,24 @@ export const DonorOtpAuth = ({
         : `${phone.trim()} & ${email.trim()}`;
 
   return (
-    <div className={cn('space-y-5', className)}>
-      <div>
-        <h3 className="donor-section-title text-xl mb-1">Continue as Donor</h3>
-        <p className="text-sm" style={{ color: '#666' }}>
-          {subtitleText}
+    <div className={cn('space-y-5 w-full', className)}>
+      <div className="text-center space-y-1">
+        <h3 className="text-xl font-semibold tracking-tight" style={{ fontFamily: 'Rubik, sans-serif', color: '#222' }}>
+          Donor Sign In
+        </h3>
+        <p className="text-[13px] leading-snug" style={{ color: '#666' }}>
+          {step === 'details' ? subtitleText : 'Enter the 6-digit code to continue.'}
         </p>
       </div>
 
       {step === 'details' ? (
         <div className="space-y-4">
-          <div className="space-y-1.5">
-            <Label className="text-xs uppercase tracking-wider font-medium" style={{ color: '#666' }}>
-              Receive OTP via
-            </Label>
+          <div className="space-y-2">
+            <span className="block text-xs font-medium" style={{ color: '#555' }}>
+              Get OTP via
+            </span>
             <div
-              className="grid grid-cols-3 gap-1.5 p-1 rounded-lg border"
-              style={{ borderColor: '#e5e7eb', backgroundColor: '#f9fafb' }}
+              className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#f4f4f5] border border-[#e8e8ea]"
               role="tablist"
               aria-label="OTP delivery method"
             >
@@ -168,15 +155,11 @@ export const DonorOtpAuth = ({
                     aria-selected={active}
                     onClick={() => handleChannelChange(opt.id)}
                     className={cn(
-                      'flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-md text-xs sm:text-sm font-medium transition-colors',
+                      'flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-[13px] font-medium transition-all',
                       active
-                        ? 'bg-white shadow-sm'
-                        : 'hover:bg-white/60',
+                        ? 'bg-white text-[#ff6633] shadow-sm ring-1 ring-black/5'
+                        : 'text-[#555] hover:text-[#222]',
                     )}
-                    style={{
-                      color: active ? '#ff6633' : '#555',
-                      border: active ? '1px solid rgba(255, 102, 51, 0.35)' : '1px solid transparent',
-                    }}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{opt.label}</span>
@@ -186,10 +169,10 @@ export const DonorOtpAuth = ({
             </div>
           </div>
 
-          <form onSubmit={handleSendOtp} className="space-y-4">
+          <form onSubmit={handleSendOtp} className="space-y-3.5">
             {!phoneOnly && (
-              <div className="space-y-2">
-                <Label htmlFor="donor-name" className="text-sm font-medium" style={{ color: '#333' }}>
+              <div className="space-y-1.5">
+                <Label htmlFor="donor-name" className="text-xs font-medium" style={{ color: '#333' }}>
                   Full Name
                 </Label>
                 <Input
@@ -198,14 +181,14 @@ export const DonorOtpAuth = ({
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Your name"
                   required
-                  className="donor-input h-11"
+                  className="h-11 rounded-xl bg-white border-[#dedede] focus-visible:ring-[#ffca0f]"
                 />
               </div>
             )}
 
             {needsWhatsApp && (
-              <div className="space-y-2">
-                <Label htmlFor="donor-phone" className="text-sm font-medium" style={{ color: '#333' }}>
+              <div className="space-y-1.5">
+                <Label htmlFor="donor-phone" className="text-xs font-medium" style={{ color: '#333' }}>
                   WhatsApp Number
                 </Label>
                 <Input
@@ -216,16 +199,17 @@ export const DonorOtpAuth = ({
                     setPhone(e.target.value);
                     setError(null);
                   }}
-                  placeholder="10-digit WhatsApp number"
+                  placeholder="Enter 10-digit WhatsApp number"
                   required
-                  className="donor-input h-11"
+                  autoComplete="tel"
+                  className="h-11 rounded-xl bg-white border-[#dedede] focus-visible:ring-[#ffca0f]"
                 />
               </div>
             )}
 
             {needsEmail && (
-              <div className="space-y-2">
-                <Label htmlFor="donor-email" className="text-sm font-medium" style={{ color: '#333' }}>
+              <div className="space-y-1.5">
+                <Label htmlFor="donor-email" className="text-xs font-medium" style={{ color: '#333' }}>
                   Email Address
                 </Label>
                 <Input
@@ -239,20 +223,29 @@ export const DonorOtpAuth = ({
                   placeholder="you@example.com"
                   required
                   autoComplete="email"
-                  className="donor-input h-11"
+                  className="h-11 rounded-xl bg-white border-[#dedede] focus-visible:ring-[#ffca0f]"
                 />
               </div>
             )}
 
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && (
+              <p className="text-xs text-destructive bg-destructive/5 border border-destructive/20 rounded-lg px-3 py-2">
+                {error}
+              </p>
+            )}
 
             <button
               type="submit"
               disabled={isLoading || !isDetailsValid}
-              className="donor-btn donor-btn-primary w-full py-3.5 disabled:opacity-60 flex items-center justify-center gap-2"
+              className="w-full h-11 rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-55 cursor-pointer"
+              style={{
+                backgroundColor: '#ffca0f',
+                color: '#2c2b2b',
+                fontFamily: 'Rubik, sans-serif',
+              }}
             >
               {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {resolvedSubmitLabel}
+              {submitLabel}
             </button>
           </form>
 
@@ -265,26 +258,26 @@ export const DonorOtpAuth = ({
         </div>
       ) : (
         <form onSubmit={handleVerify} className="space-y-4">
-          <p className="text-sm" style={{ color: '#666' }}>
+          <div className="rounded-xl bg-[#fafafa] border border-[#ececec] px-3.5 py-2.5 text-center text-xs" style={{ color: '#555' }}>
             {deliveryMessage ? (
               <>
-                {deliveryMessage}: <strong style={{ color: '#333' }}>{destinationSummary}</strong>
+                {deliveryMessage}: <strong style={{ color: '#222' }}>{destinationSummary}</strong>
               </>
             ) : (
               <>
-                Enter the 6-digit code sent to <strong style={{ color: '#333' }}>{destinationSummary}</strong>
+                Code sent to <strong style={{ color: '#222' }}>{destinationSummary}</strong>
               </>
             )}
-          </p>
+          </div>
 
-          <div className="flex justify-center">
+          <div className="flex justify-center py-1">
             <InputOTP maxLength={6} value={otp} onChange={setOtp}>
-              <InputOTPGroup>
+              <InputOTPGroup className="gap-2">
                 {[0, 1, 2, 3, 4, 5].map((i) => (
                   <InputOTPSlot
                     key={i}
                     index={i}
-                    className="donor-input donor-otp-slot h-12 w-11 text-lg font-medium"
+                    className="donor-otp-slot h-12 w-11 rounded-xl border bg-white text-lg font-semibold"
                   />
                 ))}
               </InputOTPGroup>
@@ -292,39 +285,50 @@ export const DonorOtpAuth = ({
           </div>
 
           {isDevOtpVisible() && devOtp && (
-            <div className="donor-card p-4 text-center border-dashed" style={{ borderColor: '#ffca0f' }}>
-              <p className="text-xs uppercase tracking-wider mb-1" style={{ color: '#ff6633' }}>
+            <div className="rounded-xl p-3 text-center border border-dashed" style={{ borderColor: '#ffca0f', backgroundColor: '#fffdf5' }}>
+              <p className="text-[11px] uppercase tracking-wider mb-0.5" style={{ color: '#ff6633' }}>
                 Development OTP
               </p>
-              <p className="text-2xl font-semibold tracking-[0.3em]" style={{ fontFamily: 'Rubik, sans-serif', color: '#333' }}>
+              <p className="text-xl font-semibold tracking-[0.3em]" style={{ fontFamily: 'Rubik, sans-serif', color: '#333' }}>
                 {devOtp}
               </p>
             </div>
           )}
 
-          {error && <p className="text-sm text-destructive text-center">{error}</p>}
+          {error && (
+            <p className="text-xs text-destructive text-center bg-destructive/5 border border-destructive/20 rounded-lg px-3 py-2">
+              {error}
+            </p>
+          )}
 
           <button
             type="submit"
             disabled={isLoading || otp.length < 6}
-            className="donor-btn donor-btn-primary w-full py-3.5 disabled:opacity-60 flex items-center justify-center gap-2"
+            className="w-full h-11 rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-55 cursor-pointer"
+            style={{
+              backgroundColor: '#ffca0f',
+              color: '#2c2b2b',
+              fontFamily: 'Rubik, sans-serif',
+            }}
           >
             {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
             Verify &amp; Continue
           </button>
 
-          <div className="flex gap-2">
+          <div className="flex items-center justify-between pt-1 text-xs">
             <button
               type="button"
               disabled={isLoading}
-              className="donor-btn donor-btn-outline flex-1 py-2.5 text-sm"
+              className="font-medium hover:underline disabled:opacity-50"
+              style={{ color: '#ff6633' }}
               onClick={handleResendOtp}
             >
               Resend OTP
             </button>
             <button
               type="button"
-              className="donor-btn donor-btn-outline flex-1 py-2.5 text-sm"
+              className="font-medium hover:underline"
+              style={{ color: '#666' }}
               onClick={() => {
                 setStep('details');
                 setOtp('');

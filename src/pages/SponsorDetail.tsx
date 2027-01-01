@@ -411,13 +411,15 @@ const SponsorDetail = () => {
   if (checkoutStep === 'otp') {
     return (
       <MainLayout>
-        <div className="donor-container py-12 md:py-16 max-w-lg">
-          <Button variant="ghost" className="mb-6 -ml-2" onClick={() => setCheckoutStep('form')}>
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Back
-          </Button>
-          <div className="donor-card p-6 md:p-8">
-            <DonorOtpAuth onVerified={handleOtpVerified} phoneOnly submitLabel="Send OTP & Continue" />
+        <div className="donor-container py-10 md:py-16">
+          <div className="mx-auto w-full max-w-[420px]">
+            <Button variant="ghost" className="mb-4 -ml-2" onClick={() => setCheckoutStep('form')}>
+              <ArrowLeft className="mr-2 h-4 w-4" />
+              Back
+            </Button>
+            <div className="rounded-2xl border border-[#e8e8e8] bg-white p-6 sm:p-8 shadow-sm">
+              <DonorOtpAuth onVerified={handleOtpVerified} phoneOnly submitLabel="Send OTP" />
+            </div>
           </div>
         </div>
       </MainLayout>

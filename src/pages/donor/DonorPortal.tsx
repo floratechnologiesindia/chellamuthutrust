@@ -64,9 +64,11 @@ const DonorPortal = () => {
       );
     }
     return (
-      <section className="donor-section border-t border-[var(--msc-border)]">
-        <div className="donor-container py-10 md:py-14 max-w-md mx-auto">
-          <DonorOtpAuth submitLabel="Sign in to continue" phoneOnly />
+      <section className="donor-section border-t border-[var(--msc-border)] bg-[#fafafa]">
+        <div className="donor-container py-10 md:py-16">
+          <div className="mx-auto w-full max-w-[420px] rounded-2xl border border-[#e8e8e8] bg-white p-6 sm:p-8 shadow-sm">
+            <DonorOtpAuth submitLabel="Send OTP" phoneOnly />
+          </div>
         </div>
       </section>
     );
