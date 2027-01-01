@@ -3,6 +3,104 @@ import { env } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { toWhatsAppParam } from '../utils/foodPurpose.js';
 
+let cachedGmailAccessToken: string | null = null;
+let cachedGmailTokenExpiresAt = 0;
+
+function isGmailOAuthConfigured(): boolean {
+  return Boolean(
+    env.gmailOAuthClientId &&
+      env.gmailOAuthClientSecret &&
+      env.gmailOAuthRefreshToken,
+  );
+}
+
+export function isEmailConfigured(): boolean {
+  return isGmailOAuthConfigured() || Boolean(env.gmailUser && env.gmailAppPassword);
+}
+
+async function getGmailAccessToken(forceRefresh = false): Promise<string> {
+  if (!forceRefresh && cachedGmailAccessToken && Date.now() < cachedGmailTokenExpiresAt) {
+    return cachedGmailAccessToken;
+  }
+
+  const body = new URLSearchParams({
+    client_id: env.gmailOAuthClientId,
+    client_secret: env.gmailOAuthClientSecret,
+    refresh_token: env.gmailOAuthRefreshToken,
+    grant_type: 'refresh_token',
+  });
+
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+  });
+
+  const data = (await response.json().catch(() => ({}))) as {
+    access_token?: string;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+  };
+
+  if (!response.ok || !data.access_token) {
+    const detail = data.error_description || data.error || `HTTP ${response.status}`;
+    throw new AppError(`Gmail OAuth token refresh failed: ${detail}`, 502);
+  }
+
+  cachedGmailAccessToken = data.access_token;
+  const ttlMs = Math.max((Number(data.expires_in) || 3600) - 60, 60) * 1000;
+  cachedGmailTokenExpiresAt = Date.now() + ttlMs;
+  return cachedGmailAccessToken;
+}
+
+async function sendViaGmailApi(mailOptions: {
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
+}) {
+  const mimeComposer = nodemailer.createTransport({
+    streamTransport: true,
+    buffer: true,
+    newline: 'windows',
+  });
+  const compiled = await mimeComposer.sendMail(mailOptions);
+  const rawBuffer = Buffer.isBuffer(compiled.message)
+    ? compiled.message
+    : Buffer.from(String(compiled.message), 'utf8');
+  const raw = rawBuffer
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+  const postMessage = async (token: string) =>
+    fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ raw }),
+    });
+
+  let token = await getGmailAccessToken(false);
+  let response = await postMessage(token);
+  if (response.status === 401) {
+    token = await getGmailAccessToken(true);
+    response = await postMessage(token);
+  }
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new AppError(`Gmail API send failed (${response.status}): ${errText}`, 502);
+  }
+  return { success: true };
+}
+
 function getTransporter() {
   if (!env.gmailUser || !env.gmailAppPassword) return null;
   return nodemailer.createTransport({
@@ -20,16 +118,23 @@ export async function sendDonorEmail(
   text?: string,
   attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>,
 ) {
-  const transporter = getTransporter();
-  if (!transporter) throw new AppError('Email service not configured', 500);
-  await transporter.sendMail({
-    from: `MS Chellamuthu Trust <${env.gmailUser}>`,
+  const fromAddress = env.gmailUser || 'publicrelations@msctrust.org';
+  const mailOptions = {
+    from: `MS Chellamuthu Trust <${fromAddress}>`,
     to,
     subject,
     html,
     text: text || html.replace(/<[^>]+>/g, ''),
     attachments,
-  });
+  };
+
+  if (isGmailOAuthConfigured()) {
+    return sendViaGmailApi(mailOptions);
+  }
+
+  const transporter = getTransporter();
+  if (!transporter) throw new AppError('Email service not configured', 500);
+  await transporter.sendMail(mailOptions);
   return { success: true };
 }
 

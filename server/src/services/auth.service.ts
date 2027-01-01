@@ -8,7 +8,7 @@ import { AppError } from '../middleware/errorHandler.js';
 import { signToken } from '../middleware/auth.js';
 import { toApiDoc } from '../utils/serializers.js';
 import { env } from '../config/env.js';
-import { sendWhatsApp, sendDonorEmail } from './integrations.service.js';
+import { sendWhatsApp, sendDonorEmail, isEmailConfigured } from './integrations.service.js';
 import { verifyGoogleIdToken } from './googleAuth.service.js';
 import {
   isPlaceholderDonorEmail,
@@ -170,7 +170,7 @@ export async function requestDonorOtp(
   if (needsEmail && normalizedEmail) {
     sendJobs.push(
       (async () => {
-        if (!env.gmailUser || !env.gmailAppPassword) {
+        if (!isEmailConfigured()) {
           deliveryErrors.push('Email service is not configured');
           return;
         }
@@ -460,7 +460,7 @@ export async function requestDonorEmailOtp(userId: string, email: string) {
   `;
   const text = `Your Chellamuthu Connect email verification code is ${code}. Valid for 15 minutes.`;
 
-  const gmailConfigured = Boolean(env.gmailUser && env.gmailAppPassword);
+  const gmailConfigured = isEmailConfigured();
   if (gmailConfigured) {
     try {
       await sendDonorEmail(normalized, subject, html, text);
