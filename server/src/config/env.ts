@@ -27,6 +27,7 @@ export const env = {
   razorpayConfigured,
   gmailUser: process.env.GMAIL_USER || '',
   gmailAppPassword: process.env.GMAIL_APP_PASSWORD || '',
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   watiApiEndpoint: process.env.WATI_API_ENDPOINT || '',
   watiAccessToken: process.env.WATI_ACCESS_TOKEN || '',
   /** AskEva WhatsApp Business API (preferred over WATI when set) */

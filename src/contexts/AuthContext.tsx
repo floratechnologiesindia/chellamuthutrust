@@ -18,6 +18,24 @@ interface UserProfile {
   role: UserRole;
 }
 
+export type DonorOtpChannel = 'whatsapp' | 'email' | 'both';
+
+export interface VerifyDonorOtpInput {
+  channel?: DonorOtpChannel;
+  phone?: string;
+  email?: string;
+  otp: string;
+}
+
+interface DonorAuthResult {
+  success: boolean;
+  error?: string;
+  role?: UserRole;
+  userId?: string;
+  phone?: string;
+  isNewUser?: boolean;
+}
+
 interface AuthContextType {
   user: UserProfile | null;
   session: Session | null;
@@ -25,7 +43,8 @@ interface AuthContextType {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string; role?: UserRole }>;
   register: (name: string, email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  verifyDonorOtp: (phone: string, otp: string) => Promise<{ success: boolean; error?: string; role?: UserRole; userId?: string; isNewUser?: boolean }>;
+  verifyDonorOtp: (inputOrPhone: string | VerifyDonorOtpInput, legacyOtp?: string) => Promise<DonorAuthResult>;
+  loginWithGoogle: (credential: string) => Promise<DonorAuthResult>;
   refreshUser: () => Promise<UserProfile | null>;
   logout: () => Promise<void>;
 }
@@ -189,58 +208,96 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const verifyDonorOtp = async (phone: string, otp: string): Promise<{ success: boolean; error?: string; role?: UserRole; userId?: string; isNewUser?: boolean }> => {
+  const hydrateDonorAuthUser = async (
+    apiUser: {
+      id: string;
+      name?: string;
+      email?: string | null;
+      phone?: string;
+      avatar_url?: string;
+      role?: UserRole;
+      status?: string;
+      email_verified?: boolean;
+      is_new_user?: boolean;
+    },
+    fallbackPhone?: string,
+  ): Promise<DonorAuthResult> => {
+    const normalizedPhone = fallbackPhone
+      ? fallbackPhone.replace(/\D/g, '').replace(/^91/, '').replace(/^0/, '').slice(-10)
+      : undefined;
+
+    setUser(mapApiProfile({
+      ...apiUser,
+      phone: apiUser.phone || normalizedPhone,
+    } as Record<string, unknown>));
+
+    const profile = await fetchUserProfile(apiUser.id);
+    if (profile) {
+      setUser(profile);
+      return {
+        success: true,
+        role: profile.role,
+        userId: apiUser.id,
+        phone: profile.phone,
+        isNewUser: Boolean(apiUser.is_new_user),
+      };
+    }
+
+    return {
+      success: true,
+      role: apiUser.role || 'donor',
+      userId: apiUser.id,
+      phone: apiUser.phone || normalizedPhone,
+      isNewUser: Boolean(apiUser.is_new_user),
+    };
+  };
+
+  const verifyDonorOtp = async (
+    inputOrPhone: string | VerifyDonorOtpInput,
+    legacyOtp?: string,
+  ): Promise<DonorAuthResult> => {
     try {
-      const { data, error } = await supabase.auth.verifyOtp({ phone, otp });
+      const payload: VerifyDonorOtpInput =
+        typeof inputOrPhone === 'string'
+          ? { channel: 'whatsapp', phone: inputOrPhone, otp: legacyOtp || '' }
+          : inputOrPhone;
+      const { data, error } = await supabase.auth.verifyOtp(payload);
       if (error) {
         return { success: false, error: error.message };
       }
 
-      const session = data.session;
-      if (session) {
-        setSession(session);
+      if (data.session) {
+        setSession(data.session);
       }
 
       if (data.user) {
-        const apiUser = data.user as {
-          id: string;
-          name?: string;
-          email?: string | null;
-          phone?: string;
-          role?: UserRole;
-          status?: string;
-          email_verified?: boolean;
-          is_new_user?: boolean;
-        };
-        const normalizedPhone = phone.replace(/\D/g, '').replace(/^91/, '').replace(/^0/, '').slice(-10);
-
-        setUser(mapApiProfile({
-          ...apiUser,
-          phone: apiUser.phone || normalizedPhone,
-        } as Record<string, unknown>));
-
-        const profile = await fetchUserProfile(apiUser.id);
-        if (profile) {
-          setUser(profile);
-          return {
-            success: true,
-            role: profile.role,
-            userId: apiUser.id,
-            isNewUser: Boolean(apiUser.is_new_user),
-          };
-        }
-
-        return {
-          success: true,
-          role: apiUser.role || 'donor',
-          userId: apiUser.id,
-          isNewUser: Boolean(apiUser.is_new_user),
-        };
+        return hydrateDonorAuthUser(data.user as never, payload.phone);
       }
 
       return { success: false, error: 'Verification failed' };
     } catch (error: unknown) {
       return { success: false, error: error instanceof Error ? error.message : 'Verification failed' };
+    }
+  };
+
+  const loginWithGoogle = async (credential: string): Promise<DonorAuthResult> => {
+    try {
+      const { data, error } = await supabase.auth.signInWithGoogle(credential);
+      if (error) {
+        return { success: false, error: error.message };
+      }
+
+      if (data.session) {
+        setSession(data.session);
+      }
+
+      if (data.user) {
+        return hydrateDonorAuthUser(data.user as never);
+      }
+
+      return { success: false, error: 'Google sign-in failed' };
+    } catch (error: unknown) {
+      return { success: false, error: error instanceof Error ? error.message : 'Google sign-in failed' };
     }
   };
 
@@ -276,6 +333,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       login, 
       register,
       verifyDonorOtp,
+      loginWithGoogle,
       refreshUser,
       logout,
     }}>

@@ -282,10 +282,20 @@ export const api = {
       return { data: { user: session?.user ?? null }, error: null };
     },
 
-    verifyOtp: async ({ phone, otp }: { phone: string; otp: string }) => {
+    verifyOtp: async (params: {
+      channel?: 'whatsapp' | 'email' | 'both';
+      phone?: string;
+      email?: string;
+      otp: string;
+    }) => {
       const res = await apiFetch(`${API_BASE}/auth/otp/verify`, {
         method: 'POST',
-        body: JSON.stringify({ phone: phone.trim(), otp: otp.trim() }),
+        body: JSON.stringify({
+          channel: params.channel,
+          phone: params.phone?.trim() || undefined,
+          email: params.email?.trim() || undefined,
+          otp: params.otp.trim(),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -293,6 +303,19 @@ export const api = {
       }
       setSession(data.token, { id: data.user.id, email: data.user.email || '' });
       return { data: { user: data.user, session: getSession(), devOtp: data.devOtp }, error: null };
+    },
+
+    signInWithGoogle: async (credential: string) => {
+      const res = await apiFetch(`${API_BASE}/auth/google`, {
+        method: 'POST',
+        body: JSON.stringify({ credential }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { data: { user: null, session: null }, error: { message: data.error || 'Google sign-in failed' } };
+      }
+      setSession(data.token, { id: data.user.id, email: data.user.email || '' });
+      return { data: { user: data.user, session: getSession() }, error: null };
     },
 
     onAuthStateChange: (callback: (event: string, session: Session | null) => void) => {

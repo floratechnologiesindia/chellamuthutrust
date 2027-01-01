@@ -3,7 +3,7 @@ import cors from 'cors';
 import path from 'path';
 import { env } from './config/env.js';
 import { connectDatabase } from './config/database.js';
-import { ensureSparseEmailIndex } from './utils/userIndexes.js';
+import { ensureSparseEmailIndex, ensureDonorOtpIndexes } from './utils/userIndexes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { ensureUploadDirs } from './services/storage.service.js';
 import { createResourceRouter } from './routes/resource.js';
@@ -239,6 +239,7 @@ async function start() {
   ensureUploadDirs();
   await connectDatabase();
   await ensureSparseEmailIndex();
+  await ensureDonorOtpIndexes();
   const migrated = await migratePaidFoodSlots();
   if (migrated > 0) console.log(`Migrated ${migrated} legacy PAID food slots to BOOKED + FULLY_PAID`);
   if (await ensureOutsideFoodPricing()) console.log('Ensured OUTSIDE_FOOD slot pricing');

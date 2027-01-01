@@ -175,19 +175,23 @@ export const DonorFoodSlotCheckout = ({
   const saveDonationDetails = async (details: FoodDonationDetails) => {
     const donorUserId = activeDonorId || user?.id;
     if (!donorUserId) {
-      toast.error('Please verify your phone number first');
+      toast.error('Please sign in first');
       return;
     }
 
     setSavingDetails(true);
     try {
+      const profilePayload: Record<string, unknown> = {
+        name: details.name,
+        pan_number: details.pan_number,
+        address: details.address,
+      };
+      if (!user?.phone && details.phone?.trim()) {
+        profilePayload.phone = details.phone.trim();
+      }
       const res = await apiFetch(`/api/profiles/${donorUserId}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          name: details.name,
-          pan_number: details.pan_number,
-          address: details.address,
-        }),
+        body: JSON.stringify(profilePayload),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));

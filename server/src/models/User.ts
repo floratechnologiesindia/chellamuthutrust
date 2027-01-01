@@ -46,6 +46,7 @@ export interface IUser {
   employee_code?: string;
   email_verified?: boolean;
   email_verified_at?: Date;
+  google_id?: string;
   resetToken?: string;
   resetTokenExpiry?: Date;
   created_at: Date;
@@ -103,6 +104,7 @@ const userSchema = new Schema<IUser>(
     employee_code: String,
     email_verified: { type: Boolean, default: false },
     email_verified_at: Date,
+    google_id: { type: String, sparse: true },
     resetToken: { type: String, select: false },
     resetTokenExpiry: { type: Date, select: false },
   },
@@ -131,6 +133,14 @@ userSchema.index(
     unique: true,
     sparse: true,
     partialFilterExpression: { aadhar_number: { $type: 'string', $gt: '' } },
+  },
+);
+userSchema.index(
+  { google_id: 1 },
+  {
+    unique: true,
+    sparse: true,
+    partialFilterExpression: { google_id: { $type: 'string', $gt: '' } },
   },
 );
 

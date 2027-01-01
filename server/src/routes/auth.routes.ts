@@ -5,10 +5,11 @@ import { AppError } from '../middleware/errorHandler.js';
 import {
   registerUser, loginUser, createUserByAdmin, resetUserPassword,
   requestPasswordReset, resetPasswordWithToken, deleteDonor, deleteStaff,
-  requestDonorOtp, verifyDonorOtp,
+  requestDonorOtp, verifyDonorOtp, loginDonorWithGoogle,
   requestDonorEmailOtp, verifyDonorEmailOtp,
   serializeUserForClient,
 } from '../services/auth.service.js';
+import { env } from '../config/env.js';
 import { toApiDoc } from '../utils/serializers.js';
 import { User } from '../models/User.js';
 import { listAssignmentsForUser, resolvePrimarySocialWorkerIdForHome } from '../services/projectAssignment.service.js';
@@ -28,17 +29,43 @@ router.post('/login', asyncHandler(async (req, res: Response) => {
   res.json(result);
 }));
 
+router.get('/config', (_req, res: Response) => {
+  res.json({
+    googleClientId: env.googleClientId || null,
+    googleEnabled: Boolean(env.googleClientId),
+  });
+});
+
 router.post('/otp/request', asyncHandler(async (req, res: Response) => {
-  const { name, phone } = req.body;
-  if (!phone?.trim()) throw new AppError('WhatsApp number is required', 400);
-  const result = await requestDonorOtp(phone, name);
+  const { name, phone, email, channel } = req.body;
+  if (!phone?.trim() && !email?.trim()) {
+    throw new AppError('WhatsApp number or email address is required', 400);
+  }
+  const result = await requestDonorOtp({ channel, phone, email, name });
   res.json(result);
 }));
 
 router.post('/otp/verify', asyncHandler(async (req, res: Response) => {
-  const { phone, otp } = req.body;
-  if (!phone?.trim() || !otp?.trim()) throw new AppError('Phone and OTP are required', 400);
-  const result = await verifyDonorOtp(phone, otp);
+  const { phone, email, channel, otp } = req.body;
+  if (!otp?.trim() || (!phone?.trim() && !email?.trim())) {
+    throw new AppError('Contact details and OTP are required', 400);
+  }
+  const result = await verifyDonorOtp({ channel, phone, email, otp });
+  res.json({
+    token: result.token,
+    user: {
+      ...(serializeUserForClient(result.user as never) || result.user),
+      is_new_user: result.isNewUser,
+    },
+  });
+}));
+
+router.post('/google', asyncHandler(async (req, res: Response) => {
+  const { credential } = req.body;
+  if (!credential?.trim()) {
+    throw new AppError('Google credential is required', 400);
+  }
+  const result = await loginDonorWithGoogle(credential);
   res.json({
     token: result.token,
     user: {
