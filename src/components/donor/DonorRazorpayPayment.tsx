@@ -21,7 +21,7 @@ export const DonorRazorpayPayment = ({
     <div>
       <h3 className="donor-section-title text-xl mb-1">Complete Payment</h3>
       <p className="text-sm" style={{ color: '#666' }}>
-        Pay securely via Razorpay using UPI, debit/credit card, or net banking (test mode).
+        Pay securely via Razorpay using UPI, debit/credit card, or net banking.
       </p>
     </div>
 
@@ -53,9 +53,5 @@ export const DonorRazorpayPayment = ({
       {isProcessing && <Loader2 className="h-4 w-4 animate-spin" />}
       Pay {formatCurrency(amount)} with Razorpay
     </button>
-
-    <p className="text-xs text-center" style={{ color: '#999' }}>
-      Test card: 4111 1111 1111 1111 · any future expiry · any CVV
-    </p>
   </div>
 );
