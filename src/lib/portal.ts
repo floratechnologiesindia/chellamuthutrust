@@ -6,6 +6,7 @@ const DONOR_PATH_PREFIXES = [
   '/food-calendar',
   '/pay',
   '/privacy',
+  '/memories',
   '/dashboard',
   '/donations',
   '/profile',

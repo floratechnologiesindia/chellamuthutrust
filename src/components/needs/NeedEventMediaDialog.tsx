@@ -5,17 +5,26 @@ import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Upload, X, Loader2, Image as ImageIcon, Link2 } from 'lucide-react';
+import { Upload, X, Loader2, Image as ImageIcon, Link2, Film } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { normalizeMediaUrl } from '@/lib/mediaUrl';
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/bmp', 'image/tiff'];
+const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+const ALLOWED_MEDIA_TYPES = [...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES];
+const MAX_FILE_BYTES = 100 * 1024 * 1024;
+
+function isVideoUrl(url: string): boolean {
+  return /\.(mp4|webm|mov)(\?|$)/i.test(url) || url.includes('video/');
+}
 
 export interface NeedEventMediaTarget {
   id: string;
   description?: string | null;
   product_name?: string | null;
   completion_photos?: string[] | null;
+  completion_videos?: string[] | null;
   media_link?: string | null;
   completion_notes?: string | null;
   event_media_status?: string | null;
@@ -36,7 +45,10 @@ export function NeedEventMediaDialog({
   onSubmit,
 }: NeedEventMediaDialogProps) {
   const [notes, setNotes] = useState(need.completion_notes || '');
-  const [photoUrls, setPhotoUrls] = useState<string[]>(need.completion_photos || []);
+  const [photoUrls, setPhotoUrls] = useState<string[]>([
+    ...(need.completion_photos || []),
+    ...(need.completion_videos || []),
+  ]);
   const [mediaLink, setMediaLink] = useState(need.media_link || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -45,25 +57,35 @@ export function NeedEventMediaDialog({
   useEffect(() => {
     if (!open) return;
     setNotes(need.completion_notes || '');
-    setPhotoUrls(need.completion_photos || []);
+    setPhotoUrls([...(need.completion_photos || []), ...(need.completion_videos || [])]);
     setMediaLink(need.media_link || '');
   }, [open, need]);
 
   const title = need.description || need.product_name || 'Requirement';
   const isResubmit = need.event_media_status === 'REJECTED';
-  const hasExisting = (need.completion_photos?.length || 0) > 0 || Boolean(need.media_link);
+  const hasExisting =
+    (need.completion_photos?.length || 0) > 0 ||
+    (need.completion_videos?.length || 0) > 0 ||
+    Boolean(need.media_link);
 
   const uploadPhotos = async (files: FileList) => {
-    const validFiles = Array.from(files).filter((f) => ALLOWED_IMAGE_TYPES.includes(f.type));
-    const rejected = Array.from(files).filter((f) => !ALLOWED_IMAGE_TYPES.includes(f.type));
-    if (rejected.length) toast.error('Only JPG, PNG, and WEBP images are allowed.');
+    const list = Array.from(files);
+    const tooLarge = list.filter((f) => f.size > MAX_FILE_BYTES);
+    const rejected = list.filter((f) => !ALLOWED_MEDIA_TYPES.includes(f.type));
+    const validFiles = list.filter(
+      (f) => ALLOWED_MEDIA_TYPES.includes(f.type) && f.size <= MAX_FILE_BYTES,
+    );
+    if (tooLarge.length) toast.error('Each file must be 100 MB or smaller.');
+    if (rejected.length) {
+      toast.error('Only JPG, PNG, WEBP, MP4, WEBM, and MOV files are allowed.');
+    }
     if (!validFiles.length) return;
 
     setIsUploading(true);
     const uploaded: string[] = [];
     try {
       for (const file of validFiles) {
-        const fileExt = file.name.split('.').pop();
+        const fileExt = file.name.split('.').pop() || (file.type.startsWith('video/') ? 'mp4' : 'jpg');
         const fileName = `need-${need.id}-${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
         const filePath = `need/${fileName}`;
         const { data, error: uploadError } = await supabase.storage
@@ -77,7 +99,8 @@ export function NeedEventMediaDialog({
         const publicUrl =
           uploadData.publicUrl ||
           supabase.storage.from('completion-reports').getPublicUrl(uploadData.path || filePath).data.publicUrl;
-        if (publicUrl) uploaded.push(publicUrl);
+        const normalized = normalizeMediaUrl(publicUrl);
+        if (normalized) uploaded.push(normalized);
       }
       if (uploaded.length) {
         setPhotoUrls((prev) => [...prev, ...uploaded]);
@@ -91,7 +114,7 @@ export function NeedEventMediaDialog({
 
   const handleSubmit = async () => {
     if (!photoUrls.length && !mediaLink.trim()) {
-      toast.error('Upload at least one photo or provide a media link');
+      toast.error('Upload at least one photo/video or provide a media link');
       return;
     }
     setIsSubmitting(true);
@@ -110,7 +133,11 @@ export function NeedEventMediaDialog({
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {isResubmit ? 'Resubmit event media' : hasExisting ? 'Update event photos' : 'Upload event photos'}
+            {isResubmit
+              ? 'Resubmit event media'
+              : hasExisting
+                ? 'Update event photos / videos'
+                : 'Upload event photos / videos'}
           </DialogTitle>
         </DialogHeader>
 
@@ -136,7 +163,7 @@ export function NeedEventMediaDialog({
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <Label>Photos</Label>
+              <Label>Photos & videos</Label>
               <Button
                 type="button"
                 size="sm"
@@ -144,12 +171,12 @@ export function NeedEventMediaDialog({
                 disabled={isUploading}
                 onClick={() => photoInputRef.current?.click()}
               >
-                <Upload className="h-3.5 w-3.5 mr-1" /> Add photos
+                <Upload className="h-3.5 w-3.5 mr-1" /> Add files
               </Button>
               <input
                 ref={photoInputRef}
                 type="file"
-                accept={ALLOWED_IMAGE_TYPES.join(',')}
+                accept={[...ALLOWED_MEDIA_TYPES, '.jpg', '.jpeg', '.png', '.webp', '.mp4', '.webm', '.mov'].join(',')}
                 multiple
                 className="hidden"
                 onChange={(e) => e.target.files && uploadPhotos(e.target.files)}
@@ -157,18 +184,26 @@ export function NeedEventMediaDialog({
             </div>
             {photoUrls.length > 0 && (
               <div className="flex flex-wrap gap-2">
-                {photoUrls.map((url) => (
-                  <div key={url} className="relative h-16 w-16 rounded-md overflow-hidden border">
-                    <img src={url} alt="" className="h-full w-full object-cover" />
-                    <button
-                      type="button"
-                      className="absolute top-0.5 right-0.5 rounded-full bg-black/60 p-0.5"
-                      onClick={() => setPhotoUrls((prev) => prev.filter((u) => u !== url))}
-                    >
-                      <X className="h-3 w-3 text-white" />
-                    </button>
-                  </div>
-                ))}
+                {photoUrls.map((url) => {
+                  const displayUrl = normalizeMediaUrl(url) || url;
+                  const video = isVideoUrl(displayUrl);
+                  return (
+                    <div key={url} className="relative h-16 w-16 rounded-md overflow-hidden border bg-muted">
+                      {video ? (
+                        <video src={displayUrl} className="h-full w-full object-cover" muted />
+                      ) : (
+                        <img src={displayUrl} alt="" className="h-full w-full object-cover" />
+                      )}
+                      <button
+                        type="button"
+                        className="absolute top-0.5 right-0.5 rounded-full bg-black/60 p-0.5"
+                        onClick={() => setPhotoUrls((prev) => prev.filter((u) => u !== url))}
+                      >
+                        <X className="h-3 w-3 text-white" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -192,7 +227,12 @@ export function NeedEventMediaDialog({
 
           {photoUrls.length > 0 && (
             <Badge variant="secondary">
-              <ImageIcon className="h-3 w-3 mr-1" /> {photoUrls.length} photo(s)
+              {photoUrls.some((u) => isVideoUrl(u)) ? (
+                <Film className="h-3 w-3 mr-1" />
+              ) : (
+                <ImageIcon className="h-3 w-3 mr-1" />
+              )}
+              {photoUrls.length} file(s)
             </Badge>
           )}
         </div>

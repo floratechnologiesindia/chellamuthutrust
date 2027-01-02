@@ -33,10 +33,21 @@ export interface PendingNeedEventMedia {
   home_id: string;
   home_name: string;
   completion_photos: string[];
+  completion_videos?: string[];
   media_link?: string | null;
   completion_notes?: string | null;
   event_media_submitted_at?: string | null;
   event_media_approved_at?: string | null;
+  media_share_token?: string | null;
+}
+
+export interface ApproveNeedEventMediaInput {
+  needId: string;
+  approvedPhotos?: string[];
+  approvedVideos?: string[];
+  approveMediaLink?: boolean;
+  customMessage?: string;
+  autoSend?: boolean;
 }
 
 export function usePendingNeedEventMedia() {
@@ -92,13 +103,33 @@ export function useSubmitNeedEventMedia() {
 export function useApproveNeedEventMedia() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (needId: string) =>
-      authFetch(`/needs/${needId}/approve-event-media`, { method: 'POST', body: '{}' }),
-    onSuccess: () => {
+    mutationFn: async (input: string | ApproveNeedEventMediaInput) => {
+      const payload = typeof input === 'string' ? { needId: input } : input;
+      return authFetch(`/needs/${payload.needId}/approve-event-media`, {
+        method: 'POST',
+        body: JSON.stringify({
+          approvedPhotos: payload.approvedPhotos,
+          approvedVideos: payload.approvedVideos,
+          approveMediaLink: payload.approveMediaLink,
+          customMessage: payload.customMessage,
+          autoSend: payload.autoSend ?? true,
+        }),
+      });
+    },
+    onSuccess: (data: { auto_sent?: boolean; emailSent?: boolean; whatsappSent?: boolean }) => {
       qc.invalidateQueries({ queryKey: ['pending-need-event-media'] });
       qc.invalidateQueries({ queryKey: ['approved-need-event-media'] });
       qc.invalidateQueries({ queryKey: ['needs'] });
-      toast.success('Event media approved — visible to donors');
+      if (data?.auto_sent) {
+        const channels = [data.whatsappSent ? 'WhatsApp' : null, data.emailSent ? 'Email' : null].filter(Boolean);
+        toast.success(
+          channels.length
+            ? `Approved and sent to donor(s) via ${channels.join(' & ')}`
+            : 'Approved and shared with donor(s)',
+        );
+      } else {
+        toast.success('Event media approved — visible to donors');
+      }
     },
     onError: (e: Error) => toast.error(e.message),
   });

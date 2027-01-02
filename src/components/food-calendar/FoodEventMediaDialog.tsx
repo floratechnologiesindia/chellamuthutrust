@@ -37,7 +37,10 @@ export function FoodEventMediaDialog({
 }: FoodEventMediaDialogProps) {
   const [notes, setNotes] = useState(slot.completion_notes || '');
   const [confirmed, setConfirmed] = useState(false);
-  const [photoUrls, setPhotoUrls] = useState<string[]>(slot.completion_photos || []);
+  const [photoUrls, setPhotoUrls] = useState<string[]>([
+    ...(slot.completion_photos || []),
+    ...(slot.completion_videos || []),
+  ]);
   const [mediaLink, setMediaLink] = useState(slot.media_link || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -49,7 +52,7 @@ export function FoodEventMediaDialog({
   useEffect(() => {
     if (!open) return;
     setNotes(slot.completion_notes || '');
-    setPhotoUrls(slot.completion_photos || []);
+    setPhotoUrls([...(slot.completion_photos || []), ...(slot.completion_videos || [])]);
     setMediaLink(slot.media_link || '');
     setConfirmed(false);
   }, [open, slot]);

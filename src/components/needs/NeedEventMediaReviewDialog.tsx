@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -10,7 +10,9 @@ import {
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Loader2, CheckCircle2, XCircle, Send, Link2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Loader2, XCircle, Send, Link2, ExternalLink } from 'lucide-react';
 import { format } from 'date-fns';
 import {
   useApproveNeedEventMedia,
@@ -18,6 +20,12 @@ import {
   useSendNeedEventMedia,
   type PendingNeedEventMedia,
 } from '@/hooks/useNeedEventMedia';
+import { cn } from '@/lib/utils';
+
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|avi|mkv)(\?|$)/i;
+function isVideoUrl(url: string) {
+  return VIDEO_EXT_RE.test(url) || /\/video\//i.test(url);
+}
 
 interface NeedEventMediaReviewDialogProps {
   open: boolean;
@@ -35,28 +43,85 @@ export function NeedEventMediaReviewDialog({
   const [rejectNotes, setRejectNotes] = useState('');
   const [donorMessage, setDonorMessage] = useState('');
   const [showReject, setShowReject] = useState(false);
+  const [selectedPhotos, setSelectedPhotos] = useState<string[]>([]);
+  const [selectedVideos, setSelectedVideos] = useState<string[]>([]);
+  const [approveMediaLink, setApproveMediaLink] = useState(true);
+
   const approve = useApproveNeedEventMedia();
   const reject = useRejectNeedEventMedia();
   const send = useSendNeedEventMedia();
 
+  const { photos, videos } = useMemo(() => {
+    if (!item) return { photos: [] as string[], videos: [] as string[] };
+    const p: string[] = [];
+    const v: string[] = [];
+    const seen = new Set<string>();
+    for (const url of [...(item.completion_photos || []), ...(item.completion_videos || [])]) {
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      if (isVideoUrl(url)) v.push(url);
+      else p.push(url);
+    }
+    return { photos: p, videos: v };
+  }, [item]);
+
   useEffect(() => {
     if (!item || !open) return;
     setDonorMessage(
-      `Dear ${item.donor_name || 'Donor'},\n\nThank you for sponsoring "${item.title || item.product_name || item.description || 'requirement'}" at ${item.home_name}. Please find the event photos and media below.\n\nWith gratitude,\nMSC Trust`,
+      `Dear ${item.donor_name || 'Donor'},\n\nThank you for sponsoring "${item.title || item.product_name || item.description || 'requirement'}" at ${item.home_name}. We are delighted to share these memories with you.\n\nWith gratitude,\nM.S. Chellamuthu Trust & Research Foundation`,
     );
+    setSelectedPhotos(photos);
+    setSelectedVideos(videos);
+    setApproveMediaLink(Boolean(item.media_link));
     setRejectNotes('');
     setShowReject(false);
-  }, [item, open]);
+  }, [item, open, photos, videos]);
 
   if (!item) return null;
 
   const busy = approve.isPending || reject.isPending || send.isPending;
   const displayTitle = item.title || item.product_name || item.description || 'Requirement';
+  const totalCount = photos.length + videos.length + (item.media_link ? 1 : 0);
+  const selectedCount =
+    selectedPhotos.length + selectedVideos.length + (item.media_link && approveMediaLink ? 1 : 0);
 
-  const handleSend = async (approveFirst: boolean) => {
-    if (approveFirst && mode === 'review') {
-      await approve.mutateAsync(item.id);
-    }
+  const togglePhoto = (url: string) => {
+    setSelectedPhotos((prev) =>
+      prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url],
+    );
+  };
+
+  const toggleVideo = (url: string) => {
+    setSelectedVideos((prev) =>
+      prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url],
+    );
+  };
+
+  const selectAll = () => {
+    setSelectedPhotos(photos);
+    setSelectedVideos(videos);
+    setApproveMediaLink(Boolean(item.media_link));
+  };
+
+  const deselectAll = () => {
+    setSelectedPhotos([]);
+    setSelectedVideos([]);
+    setApproveMediaLink(false);
+  };
+
+  const handleApproveAndSend = async () => {
+    await approve.mutateAsync({
+      needId: item.id,
+      approvedPhotos: selectedPhotos,
+      approvedVideos: selectedVideos,
+      approveMediaLink,
+      customMessage: donorMessage,
+      autoSend: true,
+    });
+    onOpenChange(false);
+  };
+
+  const handleSendExisting = async () => {
     await send.mutateAsync({ needId: item.id, customMessage: donorMessage });
     onOpenChange(false);
   };
@@ -66,7 +131,7 @@ export function NeedEventMediaReviewDialog({
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {mode === 'send' ? 'Send requirement media to donor' : 'Review requirement media'}
+            {mode === 'send' ? 'Send requirement media to donor' : 'Review & Approve Requirement Media'}
           </DialogTitle>
           <DialogDescription>
             {item.home_name} · {format(new Date(`${item.date}T12:00:00`), 'dd MMM yyyy')} · {displayTitle}
@@ -81,21 +146,121 @@ export function NeedEventMediaReviewDialog({
             </div>
           )}
 
-          {(item.completion_photos?.length || 0) > 0 && (
+          {mode === 'review' && totalCount > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 border px-3 py-2 text-xs">
+              <span>
+                Select which items to approve — <strong>only checked items</strong> will be shown and sent to donors.
+              </span>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary">
+                  {selectedCount} / {totalCount} selected
+                </Badge>
+                <button
+                  type="button"
+                  onClick={selectAll}
+                  className="text-primary hover:underline font-medium"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={deselectAll}
+                  className="text-muted-foreground hover:underline"
+                >
+                  None
+                </button>
+              </div>
+            </div>
+          )}
+
+          {photos.length > 0 && (
             <div className="space-y-2">
-              <Label>Photos ({item.completion_photos.length})</Label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {item.completion_photos.map((url) => (
-                  <a
-                    key={url}
-                    href={url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="aspect-square rounded-md overflow-hidden border hover:opacity-90"
-                  >
-                    <img src={url} alt="" className="h-full w-full object-cover" />
-                  </a>
-                ))}
+              <Label>
+                Photos ({mode === 'review' ? `${selectedPhotos.length}/${photos.length} approved` : photos.length})
+              </Label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {photos.map((url, idx) => {
+                  const checked = mode === 'send' || selectedPhotos.includes(url);
+                  return (
+                    <div
+                      key={url}
+                      className={cn(
+                        'relative rounded-lg overflow-hidden border transition-all',
+                        checked ? 'ring-2 ring-primary border-primary' : 'opacity-45 grayscale',
+                      )}
+                    >
+                      {mode === 'review' && (
+                        <label className="absolute top-2 left-2 z-10 flex items-center gap-1.5 rounded-md bg-white/95 px-2 py-1 text-[11px] font-medium shadow cursor-pointer">
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => togglePhoto(url)}
+                          />
+                          <span>{checked ? 'Approve' : 'Excluded'}</span>
+                        </label>
+                      )}
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block aspect-square bg-muted"
+                        title={`Open photo ${idx + 1} in new tab`}
+                      >
+                        <img src={url} alt={`Event photo ${idx + 1}`} className="h-full w-full object-cover" />
+                      </a>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {videos.length > 0 && (
+            <div className="space-y-2">
+              <Label>
+                Videos ({mode === 'review' ? `${selectedVideos.length}/${videos.length} approved` : videos.length})
+              </Label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {videos.map((url, idx) => {
+                  const checked = mode === 'send' || selectedVideos.includes(url);
+                  return (
+                    <div
+                      key={url}
+                      className={cn(
+                        'rounded-lg overflow-hidden border transition-all',
+                        checked ? 'ring-2 ring-primary border-primary' : 'opacity-50',
+                      )}
+                    >
+                      {mode === 'review' && (
+                        <label className="flex items-center justify-between gap-2 bg-muted/50 px-3 py-2 text-xs font-medium cursor-pointer border-b">
+                          <span className="flex items-center gap-2">
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={() => toggleVideo(url)}
+                            />
+                            <span>Video {idx + 1} — {checked ? 'Approve' : 'Excluded'}</span>
+                          </span>
+                          <a
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-primary hover:underline inline-flex items-center gap-1"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            Open
+                          </a>
+                        </label>
+                      )}
+                      <video
+                        src={url}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="w-full max-h-52 bg-black"
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -103,25 +268,45 @@ export function NeedEventMediaReviewDialog({
           {item.media_link && (
             <div className="space-y-2">
               <Label>Media link</Label>
-              <a
-                href={item.media_link}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-2 rounded border p-2 text-sm hover:bg-muted/50 break-all"
+              <div
+                className={cn(
+                  'flex items-center justify-between gap-3 rounded-lg border p-3 text-sm transition-all',
+                  mode === 'review' && !approveMediaLink ? 'opacity-50' : 'border-primary/50',
+                )}
               >
-                <Link2 className="h-4 w-4 shrink-0" />
-                <span>{item.media_link}</span>
-              </a>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {mode === 'review' && (
+                    <Checkbox
+                      checked={approveMediaLink}
+                      onCheckedChange={(val) => setApproveMediaLink(Boolean(val))}
+                    />
+                  )}
+                  <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <a
+                    href={item.media_link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="truncate text-primary hover:underline"
+                  >
+                    {item.media_link}
+                  </a>
+                </div>
+                {mode === 'review' && (
+                  <Badge variant={approveMediaLink ? 'default' : 'secondary'}>
+                    {approveMediaLink ? 'Approved' : 'Excluded'}
+                  </Badge>
+                )}
+              </div>
             </div>
           )}
 
           {!showReject && (
             <div className="space-y-2">
-              <Label>Message to donor (editable)</Label>
+              <Label>Email message to donor (WhatsApp sends cover photo + public gallery link automatically)</Label>
               <Textarea
                 value={donorMessage}
                 onChange={(e) => setDonorMessage(e.target.value)}
-                rows={6}
+                rows={5}
               />
             </div>
           )}
@@ -145,7 +330,7 @@ export function NeedEventMediaReviewDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="button" disabled={busy || !donorMessage.trim()} onClick={() => handleSend(false)}>
+              <Button type="button" disabled={busy} onClick={handleSendExisting}>
                 {send.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 <Send className="h-4 w-4 mr-1" /> Send to donor
               </Button>
@@ -153,22 +338,15 @@ export function NeedEventMediaReviewDialog({
           ) : !showReject ? (
             <>
               <Button type="button" variant="outline" disabled={busy} onClick={() => setShowReject(true)}>
-                <XCircle className="h-4 w-4 mr-1" /> Reject
+                <XCircle className="h-4 w-4 mr-1" /> Reject all
               </Button>
               <Button
                 type="button"
-                variant="secondary"
-                disabled={busy}
-                onClick={() => approve.mutate(item.id, { onSuccess: () => onOpenChange(false) })}
+                disabled={busy || selectedCount === 0}
+                onClick={handleApproveAndSend}
               >
                 {approve.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                <CheckCircle2 className="h-4 w-4 mr-1" /> Approve only
-              </Button>
-              <Button type="button" disabled={busy || !donorMessage.trim()} onClick={() => handleSend(true)}>
-                {(approve.isPending || send.isPending) && (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                )}
-                <Send className="h-4 w-4 mr-1" /> Approve &amp; send
+                <Send className="h-4 w-4 mr-1" /> Approve selected ({selectedCount}) &amp; send
               </Button>
             </>
           ) : (

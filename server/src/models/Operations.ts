@@ -31,6 +31,7 @@ export interface INeed {
   event_media_approved_by?: string;
   event_media_rejection_notes?: string;
   photos_shared_at?: string;
+  media_share_token?: string;
   media_purged_at?: string;
   /** Display order for donor-visible requirements (lower = first). */
   sort_order?: number;
@@ -51,7 +52,9 @@ const needSchema = new Schema<INeed>({
   completion_photos: [String], completion_videos: [String], media_link: String, completion_notes: String, report_sent_at: String,
   event_media_status: String, event_media_submitted_at: String,
   event_media_approved_at: String, event_media_approved_by: String,
-  event_media_rejection_notes: String, photos_shared_at: String, media_purged_at: String,
+  event_media_rejection_notes: String, photos_shared_at: String,
+  media_share_token: { type: String, sparse: true, index: true },
+  media_purged_at: String,
   sort_order: { type: Number, default: 0, index: true },
 }, timestamps);
 

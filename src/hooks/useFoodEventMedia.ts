@@ -37,6 +37,16 @@ export interface PendingFoodEventMedia {
   media_link?: string | null;
   completion_notes?: string | null;
   event_media_submitted_at?: string | null;
+  media_share_token?: string | null;
+}
+
+export interface ApproveFoodEventMediaInput {
+  slotId: string;
+  approvedPhotos?: string[];
+  approvedVideos?: string[];
+  approveMediaLink?: boolean;
+  customMessage?: string;
+  autoSend?: boolean;
 }
 
 export function usePendingFoodEventMedia() {
@@ -91,14 +101,36 @@ export function useSubmitFoodEventMedia() {
 export function useApproveFoodEventMedia() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (slotId: string) =>
-      authFetch(`/food-slots/${slotId}/approve-event-media`, { method: 'POST', body: '{}' }),
-    onSuccess: () => {
+    mutationFn: async (input: string | ApproveFoodEventMediaInput) => {
+      const payload = typeof input === 'string' ? { slotId: input } : input;
+      return authFetch(`/food-slots/${payload.slotId}/approve-event-media`, {
+        method: 'POST',
+        body: JSON.stringify({
+          approvedPhotos: payload.approvedPhotos,
+          approvedVideos: payload.approvedVideos,
+          approveMediaLink: payload.approveMediaLink,
+          customMessage: payload.customMessage,
+          autoSend: payload.autoSend ?? true,
+        }),
+      });
+    },
+    onSuccess: (data: { auto_sent?: boolean; emailSent?: boolean; whatsappSent?: boolean }) => {
       qc.invalidateQueries({ queryKey: ['pending-food-event-media'] });
       qc.invalidateQueries({ queryKey: ['approved-food-event-media'] });
       qc.invalidateQueries({ queryKey: ['completed-food-slots'] });
+      qc.invalidateQueries({ queryKey: ['food-slots'] });
+      qc.invalidateQueries({ queryKey: ['warden-task-bar'] });
       qc.invalidateQueries({ queryKey: ['home-work-done'] });
-      toast.success('Event media approved');
+      if (data?.auto_sent) {
+        const channels = [data.whatsappSent ? 'WhatsApp' : null, data.emailSent ? 'Email' : null].filter(Boolean);
+        toast.success(
+          channels.length
+            ? `Approved and sent to donor via ${channels.join(' & ')}`
+            : 'Approved and shared with donor',
+        );
+      } else {
+        toast.success('Event media approved');
+      }
     },
     onError: (e: Error) => toast.error(e.message),
   });

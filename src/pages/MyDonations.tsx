@@ -653,9 +653,23 @@ const MyDonations = ({ embedded = false }: { embedded?: boolean }) => {
               )}
 
               {need?.event_media_status === 'APPROVED' &&
-                ((need?.completion_photos?.length || 0) > 0 || Boolean(need?.media_link)) && (
+                ((need?.completion_photos?.length || 0) > 0 ||
+                  (need?.completion_videos?.length || 0) > 0 ||
+                  Boolean(need?.media_link)) && (
                 <div className="mt-4 space-y-2">
-                  <p className="text-sm font-medium">Event photos</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium">Event photos &amp; videos</p>
+                    {(need as { media_share_token?: string })?.media_share_token && (
+                      <a
+                        href={`/memories/${(need as { media_share_token?: string }).media_share_token}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-primary hover:underline font-medium"
+                      >
+                        Open full gallery
+                      </a>
+                    )}
+                  </div>
                   {(need?.completion_photos?.length || 0) > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {need!.completion_photos!.map((url) => (
@@ -667,6 +681,22 @@ const MyDonations = ({ embedded = false }: { embedded?: boolean }) => {
                           className="h-16 w-16 rounded-md overflow-hidden border hover:opacity-90"
                         >
                           <img src={url} alt="" className="h-full w-full object-cover" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {(need?.completion_videos?.length || 0) > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {need!.completion_videos!.map((url, idx) => (
+                        <a
+                          key={url}
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border text-primary hover:bg-muted/40"
+                        >
+                          <Video className="h-3.5 w-3.5" />
+                          Video {idx + 1}
                         </a>
                       ))}
                     </div>
@@ -916,9 +946,23 @@ const MyDonations = ({ embedded = false }: { embedded?: boolean }) => {
                 <p className="text-sm italic mt-2 text-muted-foreground">"{slot.reason}"</p>
               )}
               {slot.event_media_status === 'APPROVED' &&
-                ((slot.completion_photos?.length || 0) > 0 || Boolean(slot.media_link)) && (
+                ((slot.completion_photos?.length || 0) > 0 ||
+                  (slot.completion_videos?.length || 0) > 0 ||
+                  Boolean(slot.media_link)) && (
                 <div className="mt-4 space-y-2">
-                  <p className="text-sm font-medium">Event photos</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium">Event photos &amp; videos</p>
+                    {(slot as { media_share_token?: string })?.media_share_token && (
+                      <a
+                        href={`/memories/${(slot as { media_share_token?: string }).media_share_token}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-primary hover:underline font-medium"
+                      >
+                        Open full gallery
+                      </a>
+                    )}
+                  </div>
                   {(slot.completion_photos?.length || 0) > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {slot.completion_photos!.map((url) => (
@@ -930,6 +974,22 @@ const MyDonations = ({ embedded = false }: { embedded?: boolean }) => {
                           className="h-16 w-16 rounded-md overflow-hidden border hover:opacity-90"
                         >
                           <img src={url} alt="" className="h-full w-full object-cover" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {(slot.completion_videos?.length || 0) > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {slot.completion_videos!.map((url, idx) => (
+                        <a
+                          key={url}
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border text-primary hover:bg-muted/40"
+                        >
+                          <Video className="h-3.5 w-3.5" />
+                          Video {idx + 1}
                         </a>
                       ))}
                     </div>

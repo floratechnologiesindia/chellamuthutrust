@@ -46,7 +46,9 @@ export function NeedEventMediaApprovedList() {
           {items.map((item) => {
             const title = item.title || item.product_name || item.description || 'Requirement';
             const mediaCount =
-              (item.completion_photos?.length || 0) + (item.media_link ? 1 : 0);
+              (item.completion_photos?.length || 0) +
+              (item.completion_videos?.length || 0) +
+              (item.media_link ? 1 : 0);
             return (
               <div
                 key={item.id}

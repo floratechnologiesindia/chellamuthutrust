@@ -63,6 +63,14 @@ export const env = {
   askevaStaffFoodBookingTemplate:
     process.env.ASKEVA_STAFF_FOOD_BOOKING_TEMPLATE || 'staff_food_booking_notify',
   /**
+   * AskEva Utility templates for sharing approved event photos/videos with donors.
+   * Body params: {{1}} donor name, {{2}} event/project, {{3}} date, {{4}} public gallery link
+   */
+  askevaEventMediaPhotoTemplate:
+    process.env.ASKEVA_EVENT_MEDIA_PHOTO_TEMPLATE || 'event_media_photo',
+  askevaEventMediaLinkTemplate:
+    process.env.ASKEVA_EVENT_MEDIA_LINK_TEMPLATE || 'event_media_link',
+  /**
    * Set to true once the payment-link template has a 6th body variable {{6}} for the purpose.
    * Leave false while the approved template only has 5 variables.
    */

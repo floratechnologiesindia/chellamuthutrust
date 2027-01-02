@@ -38,14 +38,16 @@ export function NeedEventMediaPendingList() {
             Requirement media — pending review ({items.length})
           </CardTitle>
           <CardDescription>
-            Staff submitted photos / media links. Review, approve, and optionally send to donors.
+            Staff submitted photos/videos or media links. Review, select items to approve, and send to donors.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
           {items.map((item) => {
             const title = item.title || item.product_name || item.description || 'Requirement';
             const mediaCount =
-              (item.completion_photos?.length || 0) + (item.media_link ? 1 : 0);
+              (item.completion_photos?.length || 0) +
+              (item.completion_videos?.length || 0) +
+              (item.media_link ? 1 : 0);
             return (
               <div
                 key={item.id}

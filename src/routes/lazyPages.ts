@@ -51,3 +51,4 @@ export const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
 export const HomeDetail = lazy(() => import('@/pages/HomeDetail'));
 export const Pay = lazy(() => import('@/pages/Pay'));
 export const PrivacyPolicy = lazy(() => import('@/pages/donor/PrivacyPolicy'));
+export const EventMemories = lazy(() => import('@/pages/donor/EventMemories'));

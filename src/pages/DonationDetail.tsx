@@ -299,16 +299,46 @@ const DonationDetail = () => {
                   </>
                 )}
                 {need?.event_media_status === 'APPROVED' &&
-                  ((need?.completion_photos?.length || 0) > 0 || Boolean((need as { media_link?: string })?.media_link)) && (
+                  ((need?.completion_photos?.length || 0) > 0 ||
+                    ((need as { completion_videos?: string[] })?.completion_videos?.length || 0) > 0 ||
+                    Boolean((need as { media_link?: string })?.media_link)) && (
                   <>
                     <Separator />
                     <div className="space-y-2">
-                      <span className="text-sm text-muted-foreground">Event photos</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm text-muted-foreground">Event photos &amp; videos</span>
+                        {(need as { media_share_token?: string })?.media_share_token && (
+                          <a
+                            href={`/memories/${(need as { media_share_token?: string }).media_share_token}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs text-primary hover:underline font-medium"
+                          >
+                            Open full gallery
+                          </a>
+                        )}
+                      </div>
                       {(need?.completion_photos?.length || 0) > 0 && (
                         <div className="flex flex-wrap gap-2">
                           {need!.completion_photos!.map((url) => (
                             <a key={url} href={url} target="_blank" rel="noreferrer" className="h-16 w-16 rounded-md overflow-hidden border hover:opacity-90">
                               <img src={url} alt="" className="h-full w-full object-cover" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                      {((need as { completion_videos?: string[] })?.completion_videos?.length || 0) > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {(need as { completion_videos?: string[] }).completion_videos!.map((url, idx) => (
+                            <a
+                              key={url}
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded border text-primary hover:bg-muted/40"
+                            >
+                              <Video className="h-3.5 w-3.5" />
+                              Video {idx + 1}
                             </a>
                           ))}
                         </div>

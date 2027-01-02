@@ -1233,9 +1233,12 @@ router.post(
   asyncHandler(async (req: AuthRequest, res: Response) => {
     const slot = await FoodSlot.findById(req.params.id).select('home_id trust_id').lean();
     if (!slot) throw new AppError('Not found', 404);
-    const { customMessage } = req.body as { customMessage?: string };
+    const { customMessage, force } = req.body as { customMessage?: string; force?: boolean };
     const { sendFoodEventMediaToDonor } = await import('../services/foodEventMedia.service.js');
-    const result = await sendFoodEventMediaToDonor(req.params.id, { customMessage });
+    const result = await sendFoodEventMediaToDonor(req.params.id, {
+      customMessage,
+      force: force === true,
+    });
     res.json(result);
   }),
 );
@@ -1268,6 +1271,16 @@ router.post(
   }),
 );
 
+// Public (no-login) event memories gallery endpoint
+router.get(
+  '/public/memories/:token',
+  asyncHandler(async (req, res: Response) => {
+    const { getPublicMemoriesByToken } = await import('../services/foodEventMedia.service.js');
+    const data = await getPublicMemoriesByToken(req.params.token);
+    res.json(data);
+  }),
+);
+
 router.post(
   '/needs/:id/submit-event-media',
   authenticate,
@@ -1277,8 +1290,9 @@ router.post(
     const need = await Need.findById(req.params.id).select('home_id').lean();
     if (!need) throw new AppError('Not found', 404);
     if (req.user?.role === 'warden') await assertWardenCanAccessHome(req, need.home_id);
-    const { photos, mediaLink, media_link, notes } = req.body as {
+    const { photos, videos, mediaLink, media_link, notes } = req.body as {
       photos?: string[];
+      videos?: string[];
       mediaLink?: string;
       media_link?: string;
       notes?: string;
@@ -1286,6 +1300,7 @@ router.post(
     const { submitNeedEventMedia } = await import('../services/needEventMedia.service.js');
     const result = await submitNeedEventMedia(req.params.id, {
       photos: photos || [],
+      videos: videos || [],
       mediaLink: mediaLink || media_link || '',
       notes,
       submittedByUserId: req.user!.id,
@@ -1306,8 +1321,21 @@ router.post(
     if (req.user?.role === 'admin' && req.user.trust_id && need.trust_id !== req.user.trust_id) {
       throw new AppError('Forbidden', 403);
     }
+    const { approvedPhotos, approvedVideos, approveMediaLink, customMessage, autoSend } = req.body as {
+      approvedPhotos?: string[];
+      approvedVideos?: string[];
+      approveMediaLink?: boolean;
+      customMessage?: string;
+      autoSend?: boolean;
+    };
     const { approveNeedEventMedia } = await import('../services/needEventMedia.service.js');
-    const result = await approveNeedEventMedia(req.params.id, req.user!.id);
+    const result = await approveNeedEventMedia(req.params.id, req.user!.id, {
+      approvedPhotos,
+      approvedVideos,
+      approveMediaLink,
+      customMessage,
+      autoSend,
+    });
     res.json(result);
   }),
 );
@@ -1344,9 +1372,12 @@ router.post(
     if (req.user?.role === 'admin' && req.user.trust_id && need.trust_id !== req.user.trust_id) {
       throw new AppError('Forbidden', 403);
     }
-    const { customMessage } = req.body as { customMessage?: string };
+    const { customMessage, force } = req.body as { customMessage?: string; force?: boolean };
     const { sendNeedEventMediaToDonors } = await import('../services/needEventMedia.service.js');
-    const result = await sendNeedEventMediaToDonors(req.params.id, { customMessage });
+    const result = await sendNeedEventMediaToDonors(req.params.id, {
+      customMessage,
+      force: force === true,
+    });
     res.json(result);
   }),
 );
@@ -1385,8 +1416,21 @@ router.post(
     if (req.user?.role === 'admin' && req.user.trust_id && slot.trust_id !== req.user.trust_id) {
       throw new AppError('Forbidden', 403);
     }
+    const { approvedPhotos, approvedVideos, approveMediaLink, customMessage, autoSend } = req.body as {
+      approvedPhotos?: string[];
+      approvedVideos?: string[];
+      approveMediaLink?: boolean;
+      customMessage?: string;
+      autoSend?: boolean;
+    };
     const { approveFoodEventMedia } = await import('../services/foodEventMedia.service.js');
-    const result = await approveFoodEventMedia(req.params.id, req.user!.id);
+    const result = await approveFoodEventMedia(req.params.id, req.user!.id, {
+      approvedPhotos,
+      approvedVideos,
+      approveMediaLink,
+      customMessage,
+      autoSend,
+    });
     res.json(result);
   }),
 );
@@ -1421,9 +1465,12 @@ router.post(
     if (req.user?.role === 'admin' && req.user.trust_id && slot.trust_id !== req.user.trust_id) {
       throw new AppError('Forbidden', 403);
     }
-    const { customMessage } = req.body as { customMessage?: string };
+    const { customMessage, force } = req.body as { customMessage?: string; force?: boolean };
     const { sendFoodEventMediaToDonor } = await import('../services/foodEventMedia.service.js');
-    const result = await sendFoodEventMediaToDonor(req.params.id, { customMessage });
+    const result = await sendFoodEventMediaToDonor(req.params.id, {
+      customMessage,
+      force: force === true,
+    });
     res.json(result);
   }),
 );

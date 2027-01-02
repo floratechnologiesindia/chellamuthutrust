@@ -456,6 +456,79 @@ export async function sendAskEvaStaffFoodBookingNotify(params: {
 }
 
 /**
+ * AskEva Utility templates for approved event media:
+ * - `event_media_photo` (IMAGE header + body {{1}} donor, {{2}} event/home, {{3}} date, {{4}} gallery URL)
+ * - `event_media_link`  (TEXT fallback with same 4 body params for video-only / link-only events)
+ */
+export async function sendAskEvaEventMedia(params: {
+  phone: string;
+  donorName: string;
+  eventLabel: string;
+  date: string;
+  galleryUrl: string;
+  coverPhotoUrl?: string | null;
+}) {
+  const bodyParams = [
+    { type: 'text', text: toWhatsAppParam(params.donorName || 'Donor', 60) },
+    { type: 'text', text: toWhatsAppParam(params.eventLabel || 'your sponsorship', 120) },
+    { type: 'text', text: toWhatsAppParam(params.date || '', 40) },
+    { type: 'text', text: toWhatsAppParam(params.galleryUrl, 500) },
+  ];
+
+  const cover = params.coverPhotoUrl?.trim();
+  if (cover && /^https?:\/\//i.test(cover)) {
+    try {
+      return await postAskEva({
+        to: cleanWhatsAppPhone(params.phone),
+        type: 'template',
+        template: {
+          name: env.askevaEventMediaPhotoTemplate || 'event_media_photo',
+          language: {
+            policy: 'deterministic',
+            code: env.askevaTemplateLang,
+          },
+          components: [
+            {
+              type: 'header',
+              parameters: [
+                {
+                  type: 'image',
+                  image: { link: cover },
+                },
+              ],
+            },
+            {
+              type: 'body',
+              parameters: bodyParams,
+            },
+          ],
+        },
+      });
+    } catch (err) {
+      console.warn('[askeva-event-media] photo header template failed, falling back to link template:', err);
+    }
+  }
+
+  return postAskEva({
+    to: cleanWhatsAppPhone(params.phone),
+    type: 'template',
+    template: {
+      name: env.askevaEventMediaLinkTemplate || 'event_media_link',
+      language: {
+        policy: 'deterministic',
+        code: env.askevaTemplateLang,
+      },
+      components: [
+        {
+          type: 'body',
+          parameters: bodyParams,
+        },
+      ],
+    },
+  });
+}
+
+/**
  * Resolve optional CRM CTA URL to Meta Visit Website dynamic suffix.
  * Template button must be registered as: `${TRUST_WEBSITE_BASE_URL}/{{1}}`
  */

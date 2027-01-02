@@ -19,6 +19,7 @@ export const DonorRoutes = () => (
     <Route path="/food-calendar" element={portalTab('food')} />
     <Route path="/pay" element={<P.Pay />} />
     <Route path="/privacy" element={<P.PrivacyPolicy />} />
+    <Route path="/memories/:token" element={<P.EventMemories />} />
     <Route path="/unauthorized" element={<P.Unauthorized />} />
 
     <Route path="/notifications" element={<ProtectedRoute><P.Notifications /></ProtectedRoute>} />
