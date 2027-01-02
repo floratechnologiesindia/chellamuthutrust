@@ -51,6 +51,18 @@ export const env = {
    */
   askevaFoodAckTemplate: process.env.ASKEVA_FOOD_ACK_TEMPLATE || 'food_sponsorship_ack',
   /**
+   * AskEva Utility template for post-event food thank-you (after meal is served).
+   * Body params: {{1}} donor name, {{2}} meal, {{3}} home/project, {{4}} date
+   */
+  askevaPostEventThankYouTemplate:
+    process.env.ASKEVA_POST_EVENT_THANK_YOU_TEMPLATE || 'food_post_event_thank_you',
+  /**
+   * AskEva Utility template for notifying assigned social workers of food bookings.
+   * Body params: {{1}} worker name, {{2}} home/project, {{3}} donor name, {{4}} slot details, {{5}} booked by
+   */
+  askevaStaffFoodBookingTemplate:
+    process.env.ASKEVA_STAFF_FOOD_BOOKING_TEMPLATE || 'staff_food_booking_notify',
+  /**
    * Set to true once the payment-link template has a 6th body variable {{6}} for the purpose.
    * Leave false while the approved template only has 5 variables.
    */

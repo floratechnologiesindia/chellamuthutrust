@@ -133,6 +133,7 @@ router.post(
       fallbackMessage,
       useAskEvaTemplate,
       purpose,
+      isOutsideFood,
     } = req.body as {
       purpose?: string;
       phone?: string;
@@ -143,8 +144,12 @@ router.post(
       paymentLink?: string;
       fallbackMessage?: string;
       useAskEvaTemplate?: boolean;
+      isOutsideFood?: boolean;
     };
     if (!phone) throw new AppError('phone is required', 400);
+    if (isOutsideFood) {
+      return res.json({ success: true, skipped: 'outside_food_no_whatsapp_purpose' });
+    }
 
     const { sendAskEvaFoodPaymentLink, sendWhatsApp: sendWa } = await import(
       '../services/integrations.service.js'

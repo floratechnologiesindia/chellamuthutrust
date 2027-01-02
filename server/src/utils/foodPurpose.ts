@@ -1,17 +1,12 @@
 /**
- * Concise food sponsorship purpose text.
+ * Concise, numbered food sponsorship purpose text without repeating dates or homes/projects.
  *
  * KEEP IN SYNC: this file is duplicated verbatim at
  *   - server/src/utils/foodPurpose.ts
  *   - src/lib/foodPurposeCore.ts
  * The frontend uses it for the editable preview; the server uses it for
- * acknowledgements and WhatsApp template parameters. It must stay free of
- * imports so both copies compile on their own.
- *
- * Output shape:
- *   Towards providing breakfast, lunch and dinner on 07.12.2026 and 08.12.2026
- *   to homeless persons with mental illness at MI Home Madurai, on the occasion
- *   of Ravi's Birthday.
+ * acknowledgements, thank-you letters, and WhatsApp template parameters.
+ * It must stay free of imports so both copies compile on their own.
  */
 
 export type PurposeTimeSlot = 'MORNING' | 'AFTERNOON' | 'EVENING' | 'REFRESHMENTS' | 'OUTSIDE_FOOD' | string;
@@ -129,7 +124,11 @@ export function formatPurposeDates(dates: string[]): string {
   return `on ${joinWithAnd(tokens)}`;
 }
 
-/** Recipient + place, e.g. "to homeless persons with mental illness at MI Home Madurai". */
+function formatDateSpanBare(dates: string[]): string {
+  return formatPurposeDates(dates).replace(/^(on|from)\s+/i, '');
+}
+
+/** Recipient + place, e.g. "MI Home Madurai" / "MR Home". */
 interface HomeTarget {
   prefix: string;
   place: string;
@@ -168,23 +167,27 @@ export function buildOccasionClause(params: {
   return `on the occasion of ${occasion}`;
 }
 
-/** Core list (no "Towards providing" / occasion), grouped and de-duplicated. */
-export function buildPurposeCore(slots: PurposeSlot[]): string {
-  // home place → { target, date → meals }
-  const homes = new Map<string, { target: HomeTarget; byDate: Map<string, Set<string>> }>();
+/**
+ * Build a numbered, non-repeating breakdown of slots.
+ * - Never repeats the same home/project name across lines.
+ * - Hoists shared date(s) when all homes share the exact same date(s), so dates are not repeated.
+ * - For a single home across multiple dates, shows the home once and numbers each unique date group.
+ */
+export function buildPurposeCore(slots: PurposeSlot[], multiline = false): string {
+  const homes = new Map<string, { place: string; byDate: Map<string, Set<string>> }>();
   for (const slot of slots) {
-    const target = homeTarget(slot.homeName);
-    const key = `${target.prefix}|${target.place}`;
-    if (!homes.has(key)) homes.set(key, { target, byDate: new Map() });
-    const byDate = homes.get(key)!.byDate;
+    const place = homeTarget(slot.homeName).place;
+    if (!homes.has(place)) homes.set(place, { place, byDate: new Map() });
+    const byDate = homes.get(place)!.byDate;
     const date = slot.date || '';
     if (!byDate.has(date)) byDate.set(date, new Set());
     byDate.get(date)!.add(purposeMealPhrase(slot.timeSlot, slot.outsideMealType));
   }
 
-  // Per home: group dates that share the same set of meals → "meals on dates" clauses.
-  const homeClauses: Array<{ target: HomeTarget; clause: string }> = [];
-  for (const { target, byDate } of homes.values()) {
+  const sep = multiline ? '\n' : '; ';
+  const homeList = [...homes.values()];
+
+  const groupDatesForHome = (byDate: Map<string, Set<string>>) => {
     const bySignature = new Map<string, { meals: string[]; dates: string[] }>();
     for (const [date, meals] of byDate) {
       const ordered = orderMeals(meals);
@@ -192,32 +195,64 @@ export function buildPurposeCore(slots: PurposeSlot[]): string {
       if (!bySignature.has(sig)) bySignature.set(sig, { meals: ordered, dates: [] });
       if (date) bySignature.get(sig)!.dates.push(date);
     }
-    const groups = [...bySignature.values()].sort((a, b) =>
+    return [...bySignature.values()].sort((a, b) =>
       (a.dates.slice().sort()[0] || '').localeCompare(b.dates.slice().sort()[0] || ''),
     );
-    const parts = groups.map((g) => {
+  };
+
+  // Single home
+  if (homeList.length === 1) {
+    const onlyHome = homeList[0]!;
+    const groups = groupDatesForHome(onlyHome.byDate);
+    if (groups.length === 1) {
+      const g = groups[0]!;
+      const dateStr = formatDateSpanBare(g.dates);
+      return dateStr
+        ? `1) ${onlyHome.place} (${dateStr}) - ${joinWithAnd(g.meals)}`
+        : `1) ${onlyHome.place} - ${joinWithAnd(g.meals)}`;
+    }
+    const items = groups.map((g, idx) => {
+      const dateStr = formatDateSpanBare(g.dates);
+      return dateStr
+        ? `${idx + 1}) ${dateStr} - ${joinWithAnd(g.meals)}`
+        : `${idx + 1}) ${joinWithAnd(g.meals)}`;
+    });
+    return multiline
+      ? `${onlyHome.place}:\n${items.join('\n')}`
+      : `${onlyHome.place}: ${items.join('; ')}`;
+  }
+
+  // Multiple homes — check if every home has the exact same single date (or same single date-group)
+  const perHomeGroups = homeList.map((h) => ({
+    place: h.place,
+    groups: groupDatesForHome(h.byDate),
+  }));
+
+  const allSingleGroup = perHomeGroups.every((h) => h.groups.length === 1);
+  if (allSingleGroup) {
+    const dateSigs = new Set(
+      perHomeGroups.map((h) => h.groups[0]!.dates.slice().sort().join(',')),
+    );
+    if (dateSigs.size === 1) {
+      const sharedDates = perHomeGroups[0]!.groups[0]!.dates;
+      const datePhrase = formatPurposeDates(sharedDates);
+      const items = perHomeGroups.map(
+        (h, idx) => `${idx + 1}) ${h.place} - ${joinWithAnd(h.groups[0]!.meals)}`,
+      );
+      const header = datePhrase ? `Food sponsorship ${datePhrase}:` : 'Food sponsorship:';
+      return multiline ? `${header}\n${items.join('\n')}` : `${header} ${items.join('; ')}`;
+    }
+  }
+
+  // Multiple homes with differing dates — number each home once, listing each home's unique dates once
+  const items = perHomeGroups.map((h, idx) => {
+    const parts = h.groups.map((g) => {
       const dates = formatPurposeDates(g.dates);
       return dates ? `${joinWithAnd(g.meals)} ${dates}` : joinWithAnd(g.meals);
     });
-    homeClauses.push({ target, clause: parts.length > 2 ? parts.join('; ') : joinWithAnd(parts) });
-  }
-
-  // Homes with identical meals/dates and the same recipient wording are listed together.
-  const merged = new Map<string, { clause: string; prefix: string; places: string[] }>();
-  for (const { target, clause } of homeClauses) {
-    const key = `${clause}|${target.prefix}`;
-    if (!merged.has(key)) merged.set(key, { clause, prefix: target.prefix, places: [] });
-    const entry = merged.get(key)!;
-    if (!entry.places.includes(target.place)) entry.places.push(target.place);
-  }
-
-  const segments = [...merged.values()].map(
-    (m) => `${m.clause} ${m.prefix} ${joinWithAnd(m.places)}`,
-  );
-  if (segments.length === 1) return segments[0];
-  // Comma before "and" so each project's meals/dates read as one unit.
-  if (segments.length === 2) return `${segments[0]}, and ${segments[1]}`;
-  return `${segments.slice(0, -1).join('; ')}; and ${segments[segments.length - 1]}`;
+    return `${idx + 1}) ${h.place} - ${parts.join(', ')}`;
+  });
+  return items.join(sep);
 }
 
 /** Short form used when the full purpose would be too long. */
@@ -226,32 +261,46 @@ export function buildPurposeSummaryCore(slots: PurposeSlot[]): string {
   const dates = [...new Set(slots.map((s) => s.date || '').filter(Boolean))].sort();
   const places = [...new Set(slots.map((s) => homeTarget(s.homeName).place))];
 
-  let text = meals;
-  if (dates.length === 1) text += ` on ${formatPurposeDate(dates[0])}`;
-  else if (dates.length > 1) {
-    text += ` on ${dates.length} days between ${formatPurposeDate(dates[0])} and ${formatPurposeDate(dates[dates.length - 1])}`;
+  const datePart =
+    dates.length === 1
+      ? `on ${formatPurposeDate(dates[0])}`
+      : dates.length > 1
+        ? `on ${dates.length} days (${formatPurposeDate(dates[0])} to ${formatPurposeDate(dates[dates.length - 1])})`
+        : '';
+
+  if (places.length <= 3) {
+    const numberedPlaces = places.map((p, i) => `${i + 1}) ${p}`).join('; ');
+    return `${meals}${datePart ? ` ${datePart}` : ''}: ${numberedPlaces}`;
   }
-  text += places.length > 3 ? ` at ${places.length} of our projects` : ` at ${joinWithAnd(places)}`;
-  return text;
+  return `1) ${meals}${datePart ? ` ${datePart}` : ''} across ${places.length} projects`;
 }
 
 /**
- * Full purpose sentence for one or more slots, e.g.
- * "Towards providing breakfast and lunch on 07.12.2026 to … at MI Home Madurai, on the occasion of Ravi's Birthday."
+ * Full numbered purpose text for one or more slots.
+ * Set `multiline: true` for email/HTML/PDF letters; leave `false` (default) for WhatsApp single-line params.
  */
 export function buildFoodPurpose(params: {
   slots: PurposeSlot[];
   occasionClause?: string;
   maxLength?: number;
+  multiline?: boolean;
 }): string {
   if (params.slots.length === 0) return '';
   const max = params.maxLength ?? PURPOSE_SUMMARY_THRESHOLD;
-  const tail = params.occasionClause?.trim() ? `, ${params.occasionClause.trim()}` : '';
+  const multiline = params.multiline === true;
+  const occasion = params.occasionClause?.trim();
+  const core = buildPurposeCore(params.slots, multiline);
 
-  const full = `Towards providing ${buildPurposeCore(params.slots)}${tail}.`;
+  const full = occasion
+    ? multiline
+      ? `${core}\n(${occasion})`
+      : `${core} (${occasion})`
+    : core;
+
   if (full.length <= max) return full;
 
-  const summary = `Towards providing ${buildPurposeSummaryCore(params.slots)}${tail}.`;
+  const summaryCore = buildPurposeSummaryCore(params.slots);
+  const summary = occasion ? `${summaryCore} (${occasion})` : summaryCore;
   return summary.length <= max ? summary : truncateText(summary, max);
 }
 

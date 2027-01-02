@@ -94,6 +94,19 @@ export async function createFoodSlotBookingRequest(
     `${donor?.name || 'A donor'} requested to book ${data.time_slot} on ${data.date} at ${home?.name || 'a home'} (₹${data.amount}). Pay-later — please review and confirm.`,
   );
 
+  try {
+    const { notifySocialWorkersOfBookingRequestWhatsApp } = await import('./foodAdminBookingStaffNotify.service.js');
+    await notifySocialWorkersOfBookingRequestWhatsApp({
+      homeId: data.home_id,
+      donorName: donor?.name || 'Donor',
+      date: data.date,
+      timeSlot: data.time_slot,
+      amount: data.amount,
+    });
+  } catch (err) {
+    console.error('[createFoodSlotBookingRequest] staff whatsapp notify failed:', err);
+  }
+
   await notifyDonorPayLaterReceived(donorId, {
     home_id: data.home_id,
     date: data.date,
@@ -161,7 +174,14 @@ export async function confirmFoodSlotBooking(
     } catch (err) {
       console.error('[confirmFoodSlotBooking] acknowledgement failed:', err);
     }
-    if (payment.payment_status === 'FULLY_PAID' || payment.payment_status === 'PARTIALLY_PAID') {
+    if (payment.payment_status === 'FULLY_PAID') {
+      try {
+        const { deliverFoodReceiptThankYou } = await import('./foodReceiptThankYou.service.js');
+        await deliverFoodReceiptThankYou(slot._id);
+      } catch (err) {
+        console.error('[confirmFoodSlotBooking] receipt/thank-you failed:', err);
+      }
+    } else if (payment.payment_status === 'PARTIALLY_PAID') {
       try {
         const { deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
         await deliverFoodSlotThankYou(slot, { paymentAmount: Number(slot.amount_paid || 0), previousPaid: 0 });
@@ -169,14 +189,17 @@ export async function confirmFoodSlotBooking(
         console.error('[confirmFoodSlotBooking] thank-you letter failed:', err);
       }
     }
-    if (payment.payment_status === 'FULLY_PAID') {
-      try {
-        const { deliverFoodReceiptThankYou } = await import('./foodReceiptThankYou.service.js');
-        await deliverFoodReceiptThankYou(slot._id);
-      } catch (err) {
-        console.error('[confirmFoodSlotBooking] receipt failed:', err);
-      }
-    }
+  }
+
+  try {
+    const staffUser = await User.findById(staffUserId).select('name role').lean();
+    const { notifySocialWorkersOfFoodBooking } = await import('./foodAdminBookingStaffNotify.service.js');
+    await notifySocialWorkersOfFoodBooking({
+      slotIds: [slot._id],
+      bookedByLabel: staffUser?.name || 'Staff Confirmation',
+    });
+  } catch (err) {
+    console.error('[confirmFoodSlotBooking] staff notify failed:', err);
   }
 
   return toApiDoc(slot);
@@ -298,16 +321,10 @@ export async function markFoodSlotChequePaid(slotId: string) {
   if (slot.donor_id) {
     await notifyDonorBookingConfirmed(slot.donor_id, slot);
     try {
-      const { deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
-      await deliverFoodSlotThankYou(slot, { paymentAmount: Number(slot.amount_paid || 0), previousPaid: 0 });
-    } catch (err) {
-      console.error('[markFoodSlotChequePaid] thank-you letter failed:', err);
-    }
-    try {
       const { deliverFoodReceiptThankYou } = await import('./foodReceiptThankYou.service.js');
       await deliverFoodReceiptThankYou(slot._id);
     } catch (err) {
-      console.error('[markFoodSlotChequePaid] receipt failed:', err);
+      console.error('[markFoodSlotChequePaid] receipt/thank-you failed:', err);
     }
   }
 

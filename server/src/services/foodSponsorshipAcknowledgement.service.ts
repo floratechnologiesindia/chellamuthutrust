@@ -19,10 +19,23 @@ export function sponsorshipDetailClause(reason: string): string {
   const trimmed = reason.trim().replace(/\.$/, '');
   if (!trimmed) return 'towards supporting our food sponsorship programme';
 
-  if (/^towards providing /i.test(trimmed)) {
+  if (/^towards /i.test(trimmed)) {
     return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
   }
-  return `towards ${trimmed.charAt(0).toLowerCase()}${trimmed.slice(1)}`;
+  return `towards ${trimmed}`;
+}
+
+function buildNumberedPurposeForSlots(
+  slots: IFoodSlot[],
+  homeNames: Map<string, string>,
+  multiline = false,
+): string {
+  const occasionClauses = [...new Set(slots.map(slotOccasionClause).filter(Boolean))];
+  return buildFoodPurpose({
+    slots: slots.map((s) => slotPurposeInput(s, homeNames.get(s.home_id) || 'our project')),
+    occasionClause: occasionClauses.length === 1 ? occasionClauses[0] : undefined,
+    multiline,
+  });
 }
 
 function slotPurposeInput(slot: IFoodSlot, homeName: string): PurposeSlot {
@@ -139,27 +152,11 @@ ${TRUST_NAME}`;
 }
 
 /**
- * One concise clause for all slots in a booking.
- * If every slot carries the same saved purpose (staff "same for all" / donor checkout),
- * that text is used as-is so staff edits are respected. Otherwise the purpose is rebuilt
- * from the slots: meals together, each date once, projects grouped.
+ * Always build the numbered, non-repeating purpose directly from the booked slots
+ * so dates and homes/projects are never repeated.
  */
 function combineDetailClauses(slots: IFoodSlot[], homeNames: Map<string, string>): string {
-  const reasons = [...new Set(slots.map((s) => s.reason?.trim() || ''))];
-  if (reasons.length === 1 && reasons[0]) {
-    return sponsorshipDetailClause(reasons[0]);
-  }
-  if (slots.length === 1) {
-    return buildDetailFromSlot(slots[0]!, homeNames.get(slots[0]!.home_id) || 'our project');
-  }
-
-  const occasionClauses = [...new Set(slots.map(slotOccasionClause))];
-  return sponsorshipDetailClause(
-    buildFoodPurpose({
-      slots: slots.map((s) => slotPurposeInput(s, homeNames.get(s.home_id) || 'our project')),
-      occasionClause: occasionClauses.length === 1 ? occasionClauses[0] : undefined,
-    }),
-  );
+  return sponsorshipDetailClause(buildNumberedPurposeForSlots(slots, homeNames, true));
 }
 
 export async function sendFoodSponsorshipAcknowledgement(
@@ -218,15 +215,25 @@ export async function sendFoodSponsorshipAcknowledgement(
     }
   }
 
-  if (donor.phone) {
+  // Requirement: Outside food bookings do NOT send a purpose message on WhatsApp.
+  const nonOutsideSlots = (pending as IFoodSlot[]).filter(
+    (s) => String(s.time_slot || '').toUpperCase() !== 'OUTSIDE_FOOD',
+  );
+
+  if (donor.phone && nonOutsideSlots.length > 0) {
+    const whatsappPurpose = buildNumberedPurposeForSlots(nonOutsideSlots, homeNames, false);
+    const whatsappAmount =
+      nonOutsideSlots.reduce((sum, s) => sum + (Number(s.amount) || 0), 0) ||
+      nonOutsideSlots.reduce((sum, s) => sum + (Number(s.amount_paid) || 0), 0) ||
+      resolvedTotal;
     try {
       if (env.askevaToken) {
-        // AskEva only sends approved templates: name, amount and purpose go in as parameters.
+        // AskEva only sends approved templates: name, amount and numbered purpose go in as parameters.
         await sendAskEvaFoodAcknowledgement({
           phone: donor.phone,
           donorName: donor.name || 'Donor',
-          amount: resolvedTotal,
-          purpose: detailClauseToSentence(detailClause),
+          amount: whatsappAmount,
+          purpose: whatsappPurpose || 'Food sponsorship',
         });
       } else {
         await sendWhatsApp(donor.phone, text);

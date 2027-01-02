@@ -5,10 +5,17 @@ import {
   letterPartialSentence,
 } from './generateThanksLetterText.js';
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 export function generateThanksLetterHtml(data: ThanksLetterTextData): string {
   const today = formatLetterDate(data.letterDate || new Date());
   const refNo = data.referenceNumber || '';
-  const acknowledgement = letterAcknowledgementSentence(data);
+  const acknowledgementHtml = escapeHtml(letterAcknowledgementSentence(data)).replace(/\n/g, '<br/>');
   const partial = letterPartialSentence(data);
 
   return `
@@ -34,18 +41,18 @@ export function generateThanksLetterHtml(data: ThanksLetterTextData): string {
           let t = '';
           if (compact === 'Mr' || compact === 'Mrs' || compact === 'Ms') t = `${compact}. `;
           else if (compact.toUpperCase() === 'MS' || /^m\.?s\.?$/i.test(raw)) t = 'M.S. ';
-          return `Dear ${t}<strong>${data.donorName}</strong>`;
+          return `Dear ${t}<strong>${escapeHtml(data.donorName)}</strong>`;
         })()},
       </p>
       <p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
         Warm greetings from M.S. Chellamuthu Trust &amp; Research Foundation!
       </p>
       <p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
-        ${acknowledgement}
+        ${acknowledgementHtml}
       </p>
       ${
         partial
-          ? `<p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">${partial}</p>`
+          ? `<p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">${escapeHtml(partial)}</p>`
           : ''
       }
       <p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
@@ -53,9 +60,13 @@ export function generateThanksLetterHtml(data: ThanksLetterTextData): string {
         the mentally challenged individuals under our care. Your generosity is deeply valued and
         makes a meaningful difference in their lives.
       </p>
-      <p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
+      ${
+        data.isInKind
+          ? ''
+          : `<p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
         The donation is eligible for tax exemption under Section 80G(5) of the Income Tax Act, 1961.
-      </p>
+      </p>`
+      }
       <p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
         We look forward to your continued support and patronage.
       </p>
@@ -68,11 +79,15 @@ export function generateThanksLetterHtml(data: ThanksLetterTextData): string {
       <hr style="border: none; border-top: 1px solid #ccc; margin: 20px 0;" />
       <div style="font-size: 11px; color: #666; text-align: center; line-height: 1.6;">
         <p style="margin: 2px 0;">No.5, Ramasubramanian Nagar, K.Pudur, Madurai – 625 007</p>
-        <p style="margin: 2px 0;">Ph: 0452-2530851 | Email: mschellamuthutrust@gmail.com</p>
-        <p style="margin: 2px 0;">www.mschellamuthutrust.com</p>
-        <p style="margin: 6px 0; font-style: italic; color: #1a237e;">
+        <p style="margin: 2px 0;">Ph: 0452-2530851 | Email: publicrelations@msctrust.org</p>
+        <p style="margin: 2px 0;">www.msctrust.org</p>
+        ${
+          data.isInKind
+            ? `<p style="margin: 6px 0; font-style: italic; color: #1a237e;">PAN: AAATM1310P</p>`
+            : `<p style="margin: 6px 0; font-style: italic; color: #1a237e;">
           Exempt u/s 80G(5) of Income Tax Act, 1961 | PAN: AAATM1310P
-        </p>
+        </p>`
+        }
       </div>
     </div>
   `;

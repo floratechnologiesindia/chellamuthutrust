@@ -112,6 +112,8 @@ export interface CompleteFoodSlotPaymentInput {
   donate_on_behalf_of?: string;
   include_refreshment?: boolean;
   skipThankYou?: boolean;
+  skipStaffNotify?: boolean;
+  skipAcknowledgement?: boolean;
 }
 
 /** Book slot on payment, or apply balance payment on an already-booked slot. */
@@ -138,6 +140,8 @@ export async function completeFoodSlotPayment(
     donate_on_behalf_of: donateOnBehalfOf,
     include_refreshment: includeRefreshment,
     skipThankYou,
+    skipStaffNotify,
+    skipAcknowledgement,
   } = input;
 
   if (!homeId || !trustId || !date || !timeSlot || amount == null) {
@@ -248,12 +252,26 @@ export async function completeFoodSlotPayment(
     reason,
     sponsorFor,
     donateOnBehalfOf,
+    skipAcknowledgement,
   });
 
-  await bookRefreshmentIfNeeded();
+  const refreshmentSlot = await bookRefreshmentIfNeeded();
 
   await notifyDonorFoodSlotPaymentSuccess(donorId, slot, amount, { skipThankYou });
   const pledge = await attachPledge(slot);
+
+  if (!skipStaffNotify) {
+    try {
+      const { notifySocialWorkersOfFoodBooking } = await import('./foodAdminBookingStaffNotify.service.js');
+      const slotIds = [slot._id, ...(refreshmentSlot ? [refreshmentSlot._id] : [])];
+      await notifySocialWorkersOfFoodBooking({
+        slotIds,
+        bookedByLabel: 'Donor Portal',
+      });
+    } catch (err) {
+      console.error('[completeFoodSlotPayment] staff notify failed:', err);
+    }
+  }
 
   return { success: true, slot: toApiDoc(slot), pledge };
 }
@@ -312,6 +330,8 @@ export async function completeFoodSlotCartPayment(
         sponsor_for,
         donate_on_behalf_of,
         skipThankYou: true,
+        skipStaffNotify: true,
+        skipAcknowledgement: true,
       });
       booked += 1;
       const slotId = (result as { slot?: { id?: string; _id?: string } })?.slot?.id
@@ -328,6 +348,12 @@ export async function completeFoodSlotCartPayment(
     cart.donor_id = donorId;
     await cart.save();
     try {
+      const { sendFoodSponsorshipAcknowledgement } = await import('./foodSponsorshipAcknowledgement.service.js');
+      await sendFoodSponsorshipAcknowledgement(bookedSlotIds);
+    } catch (err) {
+      console.error('[food-cart] acknowledgement failed:', err);
+    }
+    try {
       const { deliverFoodCartThankYou } = await import('./thankYouNote.service.js');
       const cartTotal = cart.items.reduce((sum, item) => sum + Number(item.amount || 0), 0);
       await deliverFoodCartThankYou({
@@ -338,6 +364,15 @@ export async function completeFoodSlotCartPayment(
       });
     } catch (err) {
       console.error('[food-cart] thank-you letter failed:', err);
+    }
+    try {
+      const { notifySocialWorkersOfFoodBooking } = await import('./foodAdminBookingStaffNotify.service.js');
+      await notifySocialWorkersOfFoodBooking({
+        slotIds: bookedSlotIds,
+        bookedByLabel: 'Donor Portal',
+      });
+    } catch (err) {
+      console.error('[food-cart] staff notify failed:', err);
     }
   }
 

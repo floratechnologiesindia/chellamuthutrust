@@ -147,22 +147,22 @@ export async function notifyDonorFoodSlotPaymentSuccess(
     if (balance > 0) {
       await notifyDonorBalanceDue(donorId, slot, balance);
     }
-  } else {
+    if (!options?.skipThankYou) {
+      try {
+        const { deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
+        const previousPaid = Math.max(0, Number(slot.amount_paid ?? 0) - Number(amountPaid || 0));
+        await deliverFoodSlotThankYou(slot, { paymentAmount: amountPaid, previousPaid });
+      } catch (err) {
+        console.error('[food-payment-success] thank-you letter failed:', err);
+      }
+    }
+  } else if (!options?.skipThankYou) {
+    // Fully paid: deliverFoodReceiptThankYou sends ONE combined email + ONE WhatsApp (with Thank-You + Receipt)
     const { deliverFoodReceiptThankYou } = await import('./foodReceiptThankYou.service.js');
     try {
       await deliverFoodReceiptThankYou(slot._id);
     } catch (err) {
-      console.error('[food-payment-success] receipt failed:', err);
-    }
-  }
-
-  if (!options?.skipThankYou) {
-    try {
-      const { deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
-      const previousPaid = Math.max(0, Number(slot.amount_paid ?? 0) - Number(amountPaid || 0));
-      await deliverFoodSlotThankYou(slot, { paymentAmount: amountPaid, previousPaid });
-    } catch (err) {
-      console.error('[food-payment-success] thank-you letter failed:', err);
+      console.error('[food-payment-success] receipt/thank-you failed:', err);
     }
   }
 

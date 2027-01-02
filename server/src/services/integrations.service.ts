@@ -377,6 +377,85 @@ export async function sendAskEvaFoodAcknowledgement(params: {
 }
 
 /**
+ * AskEva Utility template `food_post_event_thank_you`:
+ *   Dear {{1}}, Thank you for sponsoring {{2}} at {{3}} on {{4}}. ...
+ */
+export async function sendAskEvaPostEventThankYou(params: {
+  phone: string;
+  donorName: string;
+  meal: string;
+  homeName: string;
+  date: string;
+  templateName?: string;
+}) {
+  const templateName =
+    params.templateName || env.askevaPostEventThankYouTemplate || 'food_post_event_thank_you';
+  return postAskEva({
+    to: cleanWhatsAppPhone(params.phone),
+    type: 'template',
+    template: {
+      name: templateName,
+      language: {
+        policy: 'deterministic',
+        code: env.askevaTemplateLang,
+      },
+      components: [
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: toWhatsAppParam(params.donorName || 'Donor', 60) },
+            { type: 'text', text: toWhatsAppParam(params.meal || 'meal', 60) },
+            { type: 'text', text: toWhatsAppParam(params.homeName || 'our project', 80) },
+            { type: 'text', text: toWhatsAppParam(params.date || '', 40) },
+          ],
+        },
+      ],
+    },
+  });
+}
+
+/**
+ * AskEva Utility template `staff_food_booking_notify`:
+ *   Dear {{1}}, A new food sponsorship has been booked at {{2}}.
+ *   Donor: {{3}}, Details: {{4}}, Booked by: {{5}}
+ */
+export async function sendAskEvaStaffFoodBookingNotify(params: {
+  phone: string;
+  workerName: string;
+  homeName: string;
+  donorName: string;
+  details: string;
+  bookedBy: string;
+  templateName?: string;
+}) {
+  const templateName =
+    params.templateName || env.askevaStaffFoodBookingTemplate || 'staff_food_booking_notify';
+  return postAskEva({
+    to: cleanWhatsAppPhone(params.phone),
+    type: 'template',
+    template: {
+      name: templateName,
+      language: {
+        policy: 'deterministic',
+        code: env.askevaTemplateLang,
+      },
+      components: [
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: toWhatsAppParam(params.workerName || 'Social Worker', 60) },
+            { type: 'text', text: toWhatsAppParam(params.homeName || 'your project', 80) },
+            { type: 'text', text: toWhatsAppParam(params.donorName || 'Donor', 80) },
+            { type: 'text', text: toWhatsAppParam(params.details || 'Food sponsorship', 900) },
+            { type: 'text', text: toWhatsAppParam(params.bookedBy || 'CRM', 60) },
+          ],
+        },
+      ],
+    },
+  });
+}
+
+/**
  * Resolve optional CRM CTA URL to Meta Visit Website dynamic suffix.
  * Template button must be registered as: `${TRUST_WEBSITE_BASE_URL}/{{1}}`
  */

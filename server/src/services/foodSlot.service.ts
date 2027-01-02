@@ -187,6 +187,7 @@ export async function bookSlotOnPayment(params: {
   reason?: string;
   sponsorFor?: string;
   donateOnBehalfOf?: string;
+  skipAcknowledgement?: boolean;
 }): Promise<IFoodSlot> {
   const {
     donorId,
@@ -204,6 +205,7 @@ export async function bookSlotOnPayment(params: {
     reason,
     sponsorFor,
     donateOnBehalfOf,
+    skipAcknowledgement,
   } = params;
 
   const siblings = await FoodSlot.find(siblingQueryForCell(homeId, date, timeSlot, mealType));
@@ -254,11 +256,13 @@ export async function bookSlotOnPayment(params: {
   await slot.save();
   await dedupeFoodSlotCell(homeId, date, timeSlot, slot._id, slot.meal_type);
 
-  try {
-    const { sendFoodSponsorshipAcknowledgement } = await import('./foodSponsorshipAcknowledgement.service.js');
-    await sendFoodSponsorshipAcknowledgement([slot._id]);
-  } catch (err) {
-    console.error('[bookSlotOnPayment] acknowledgement failed:', err);
+  if (!skipAcknowledgement) {
+    try {
+      const { sendFoodSponsorshipAcknowledgement } = await import('./foodSponsorshipAcknowledgement.service.js');
+      await sendFoodSponsorshipAcknowledgement([slot._id]);
+    } catch (err) {
+      console.error('[bookSlotOnPayment] acknowledgement failed:', err);
+    }
   }
 
   return slot;
@@ -332,10 +336,15 @@ export async function bookOrUpdateFoodSlot(body: Record<string, unknown>): Promi
     try {
       const { foodSlotPaymentBecameThankable, deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
       if (foodSlotPaymentBecameThankable(previous, canonical)) {
-        await deliverFoodSlotThankYou(canonical, {
-          paymentAmount: Math.max(0, Number(canonical.amount_paid || 0) - previousPaid),
-          previousPaid,
-        });
+        const { isFoodReceiptThankYouEligible, deliverFoodReceiptThankYou } = await import('./foodReceiptThankYou.service.js');
+        if (isFoodReceiptThankYouEligible(canonical)) {
+          await deliverFoodReceiptThankYou(canonical._id);
+        } else {
+          await deliverFoodSlotThankYou(canonical, {
+            paymentAmount: Math.max(0, Number(canonical.amount_paid || 0) - previousPaid),
+            previousPaid,
+          });
+        }
       }
     } catch (err) {
       console.error('[bookOrUpdateFoodSlot] thank-you letter failed:', err);
@@ -347,10 +356,15 @@ export async function bookOrUpdateFoodSlot(body: Record<string, unknown>): Promi
   try {
     const { foodSlotPaymentBecameThankable, deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
     if (foodSlotPaymentBecameThankable({ amount_paid: 0 }, created)) {
-      await deliverFoodSlotThankYou(created, {
-        paymentAmount: Number(created.amount_paid || 0),
-        previousPaid: 0,
-      });
+      const { isFoodReceiptThankYouEligible, deliverFoodReceiptThankYou } = await import('./foodReceiptThankYou.service.js');
+      if (isFoodReceiptThankYouEligible(created)) {
+        await deliverFoodReceiptThankYou(created._id);
+      } else {
+        await deliverFoodSlotThankYou(created, {
+          paymentAmount: Number(created.amount_paid || 0),
+          previousPaid: 0,
+        });
+      }
     }
   } catch (err) {
     console.error('[bookOrUpdateFoodSlot] thank-you letter failed:', err);

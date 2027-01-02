@@ -1,19 +1,24 @@
 import { FoodSlot, IFoodSlot } from '../models/Finance.js';
 import { Home } from '../models/Core.js';
 import { User } from '../models/User.js';
+import { ThankYouNote } from '../models/ThankYouNote.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { issueFoodSlotReceipt } from './receipt.service.js';
 import { sendDonorEmail, sendAskEvaThankYouLetter } from './integrations.service.js';
 import { generateReceiptHtml, generateReceiptEmailText } from '../utils/generateReceiptHtml.js';
 import { generateThanksLetterHtml } from '../utils/generateThanksLetterHtml.js';
-import { generateThanksLetterText } from '../utils/generateThanksLetterText.js';
+import { generateThanksLetterText, type ThanksLetterTextData } from '../utils/generateThanksLetterText.js';
 import { Receipt } from '../models/Operations.js';
 import { notifyDonorReceiptReady, timeSlotLabel } from './donorNotification.service.js';
 import { normalizePaymentStatus } from './foodSlotPaymentNormalize.js';
 import { getDonorDisplayEmail } from '../utils/donorEmail.js';
 import { saveReceiptPdf } from '../utils/receiptPdf.js';
+import { saveThanksLetterPdf } from '../utils/thanksLetterPdf.js';
 import { env } from '../config/env.js';
-import { deliverFoodSlotThankYou } from './thankYouNote.service.js';
+import {
+  allocateThankYouRefNumber,
+  prepareFoodSlotThankYouContext,
+} from './thankYouNote.service.js';
 
 const TIME_SLOT_LABELS: Record<string, string> = {
   MORNING: 'Breakfast',
@@ -38,7 +43,9 @@ function normalizeMode(mode?: string | null): string {
   return value;
 }
 
-export function isFoodReceiptThankYouEligible(slot: Pick<IFoodSlot, 'status' | 'payment_status' | 'payment_mode' | 'cheque_status' | 'donor_id'>): boolean {
+export function isFoodReceiptThankYouEligible(
+  slot: Pick<IFoodSlot, 'status' | 'payment_status' | 'payment_mode' | 'cheque_status' | 'donor_id'>,
+): boolean {
   if (!slot.donor_id) return false;
   if (String(slot.status ?? '').toUpperCase() !== 'BOOKED') return false;
 
@@ -53,12 +60,6 @@ export function isFoodReceiptThankYouEligible(slot: Pick<IFoodSlot, 'status' | '
   }
 
   return true;
-}
-
-function buildDescription(slot: IFoodSlot, homeName: string): string {
-  const meal = slotLabel(slot).toLowerCase();
-  if (slot.reason?.trim()) return slot.reason.trim();
-  return `${meal} sponsorship at ${homeName} on ${slot.date}`;
 }
 
 export async function getFoodReceiptThankYouDocuments(slotId: string) {
@@ -77,18 +78,23 @@ export async function getFoodReceiptThankYouDocuments(slotId: string) {
   });
   if (!issued?.receipt) throw new AppError('Could not prepare receipt', 500);
 
-  const home = await Home.findById(slot.home_id).select('name').lean();
-  const donor = await User.findById(slot.donor_id).select('name').lean();
-  const homeName = home?.name || 'our project';
-  const description = buildDescription(slot as IFoodSlot, homeName);
+  const [donor, thankYouCtx] = await Promise.all([
+    User.findById(slot.donor_id).select('name title').lean(),
+    prepareFoodSlotThankYouContext(slot as IFoodSlot, { paymentAmount: amountPaid }),
+  ]);
 
-  const thanksData = {
+  const existingNote = await ThankYouNote.findOne({ reference_key: thankYouCtx.referenceKey })
+    .select('ref_number')
+    .lean();
+
+  const thanksData: ThanksLetterTextData = {
     donorName: donor?.name || slot.donor_name || 'Donor',
-    amount: amountPaid,
+    title: (donor as { title?: string } | null)?.title,
+    amount: thankYouCtx.amountForLetter || amountPaid,
     paymentMode: normalizeMode(slot.payment_mode),
     paymentDate: slot.updated_at?.toISOString?.()?.slice(0, 10) || slot.date,
-    description,
-    homeName,
+    description: thankYouCtx.description,
+    referenceNumber: existingNote?.ref_number,
   };
 
   const invoice = {
@@ -108,6 +114,11 @@ export async function getFoodReceiptThankYouDocuments(slotId: string) {
   };
 }
 
+/**
+ * Send ONE combined Email (Thank-You Letter + Official Receipt + both PDFs attached)
+ * and ONE WhatsApp message (Thank-You Letter PDF via `thank_you_letter` template)
+ * for a fully paid food sponsorship — eliminating duplicate email/WhatsApp sends.
+ */
 export async function deliverFoodReceiptThankYou(
   slotId: string,
   options?: { force?: boolean },
@@ -137,11 +148,36 @@ export async function deliverFoodReceiptThankYou(
     return { sent: false, skipped: 'receipt_not_issued', emailSent: false, whatsappSent: false };
   }
 
-  const [donor, home] = await Promise.all([
+  const [donor, home, thankYouCtx] = await Promise.all([
     User.findById(donorId).select('name email phone title').lean(),
     Home.findById(slot.home_id).select('name').lean(),
+    prepareFoodSlotThankYouContext(slot, { paymentAmount: amountPaid }),
   ]);
   if (!donor) throw new AppError('Donor not found', 404);
+
+  const existingNote = await ThankYouNote.findOne({ reference_key: thankYouCtx.referenceKey }).lean();
+  const refNumber = existingNote?.ref_number || (await allocateThankYouRefNumber());
+
+  // Claim the ThankYouNote lock before sending so concurrent/subsequent calls never double-send
+  if (!existingNote) {
+    try {
+      await ThankYouNote.create({
+        reference_key: thankYouCtx.referenceKey,
+        ref_number: refNumber,
+        entity_type: 'food_slot',
+        entity_id: String(slot._id),
+        donor_id: donorId,
+        amount: thankYouCtx.amountForLetter || amountPaid,
+        email_sent: false,
+        whatsapp_sent: false,
+      });
+    } catch (err) {
+      if ((err as { code?: number })?.code === 11000 && !options?.force) {
+        return { sent: false, skipped: 'already_sent', emailSent: false, whatsappSent: false };
+      }
+      if ((err as { code?: number })?.code !== 11000) throw err;
+    }
+  }
 
   const homeName = home?.name || 'our project';
   const meal = slotLabel(slot);
@@ -150,71 +186,110 @@ export async function deliverFoodReceiptThankYou(
   const salutationTitle =
     titleRaw === 'Mr' || titleRaw === 'Mrs' || titleRaw === 'Ms' ? `${titleRaw}. ` : '';
 
+  const paymentDate = new Date().toISOString().slice(0, 10);
+  const paymentMode = normalizeMode(slot.payment_mode);
+
+  const thanksData: ThanksLetterTextData = {
+    donorName,
+    title: (donor as { title?: string }).title,
+    amount: thankYouCtx.amountForLetter || amountPaid,
+    paymentMode,
+    paymentDate,
+    description: thankYouCtx.description,
+    referenceNumber: refNumber,
+  };
+
   const invoice = {
     ...issued.receipt.invoice_data,
     receiptNumber: issued.receipt.receipt_number,
   };
   const receiptHtml = generateReceiptHtml(invoice);
-  const receiptText = generateReceiptEmailText(invoice);
+  const thanksHtml = generateThanksLetterHtml(thanksData);
+  const combinedText = `${generateThanksLetterText(thanksData)}\n\n---\n\n${generateReceiptEmailText(invoice)}`;
+
+  const [receiptPdf, thanksPdf] = await Promise.all([
+    saveReceiptPdf({
+      receiptNumber: issued.receipt.receipt_number,
+      donorName,
+      amount: thankYouCtx.amountForLetter || amountPaid,
+      paymentMode,
+      paymentDate: slot.date,
+      description: thankYouCtx.description.replace(/\n/g, '; '),
+      homeName,
+    }),
+    saveThanksLetterPdf(thanksData, {
+      filenamePrefix: `ThankYou_${refNumber}`,
+    }),
+  ]);
 
   let emailSent = false;
   let whatsappSent = false;
   const donorEmail = getDonorDisplayEmail(donor.email);
 
-  const receiptPdf = await saveReceiptPdf({
-    receiptNumber: issued.receipt.receipt_number,
-    donorName,
-    amount: amountPaid,
-    paymentMode: normalizeMode(slot.payment_mode),
-    paymentDate: slot.date,
-    description: buildDescription(slot, homeName),
-    homeName,
-  });
-
+  // Single unified Email containing Thank-You Letter + Receipt + both PDF attachments
   if (donorEmail && !donorEmail.endsWith('@walkin.local')) {
     try {
-      const subject = `Donation Receipt ${issued.receipt.receipt_number} — MS Chellamuthu Trust`;
+      const subject = `Thank You & Donation Receipt ${issued.receipt.receipt_number} — MS Chellamuthu Trust`;
       const html = `
         <p>Dear ${salutationTitle}${donorName},</p>
-        <p>Please find your official donation receipt below.</p>
+        <p>Thank you for your generous food sponsorship. Please find your thank-you letter and official donation receipt below (both PDFs are attached).</p>
+        ${thanksHtml}
+        <hr style="border: none; border-top: 2px dashed #ccc; margin: 32px 0;" />
         ${receiptHtml}
       `;
-      await sendDonorEmail(donorEmail, subject, html, receiptText, [
+      await sendDonorEmail(donorEmail, subject, html, combinedText, [
+        { filename: thanksPdf.filename, content: thanksPdf.buffer, contentType: 'application/pdf' },
         { filename: receiptPdf.filename, content: receiptPdf.buffer, contentType: 'application/pdf' },
       ]);
       emailSent = true;
     } catch (err) {
-      console.error('[food-receipt] email failed:', err);
+      console.error('[food-receipt-thankyou] email failed:', err);
     }
   }
 
+  // Single WhatsApp message (Thank-You Letter PDF via `thank_you_letter` template)
   if (donor.phone && env.askevaToken) {
     try {
       await sendAskEvaThankYouLetter({
         phone: donor.phone,
         donorName,
-        reference: issued.receipt.receipt_number,
-        pdfUrl: receiptPdf.publicUrl,
-        filename: receiptPdf.filename,
+        reference: `${refNumber} / ${issued.receipt.receipt_number}`,
+        pdfUrl: thanksPdf.publicUrl,
+        filename: thanksPdf.filename,
       });
       whatsappSent = true;
     } catch (err) {
-      console.error('[food-receipt] whatsapp failed:', err);
+      console.error('[food-receipt-thankyou] whatsapp failed:', err);
     }
   }
 
-  // Aggregated thank-you letter (one per donor/day)
-  try {
-    await deliverFoodSlotThankYou(slot);
-  } catch (err) {
-    console.error('[food-receipt] thank-you letter failed:', err);
-  }
+  await ThankYouNote.findOneAndUpdate(
+    { reference_key: thankYouCtx.referenceKey },
+    {
+      reference_key: thankYouCtx.referenceKey,
+      ref_number: refNumber,
+      entity_type: 'food_slot',
+      entity_id: String(slot._id),
+      donor_id: donorId,
+      amount: thankYouCtx.amountForLetter || amountPaid,
+      pdf_url: thanksPdf.publicUrl,
+      pdf_filename: thanksPdf.filename,
+      email_sent: emailSent,
+      whatsapp_sent: whatsappSent,
+      sent_at: new Date(),
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true },
+  );
 
-  await notifyDonorReceiptReady(donorId, {
-    description: `${meal} sponsorship · ${homeName} · ${slot.date}`,
-    amount: amountPaid,
-    reference: issued.referenceKey,
-  }, { emailed: emailSent });
+  await notifyDonorReceiptReady(
+    donorId,
+    {
+      description: `${meal} sponsorship · ${homeName} · ${slot.date}`,
+      amount: thankYouCtx.amountForLetter || amountPaid,
+      reference: issued.referenceKey,
+    },
+    { emailed: emailSent },
+  );
 
   if (emailSent) {
     await Receipt.findByIdAndUpdate(issued.receipt._id, { receipt_emailed_at: new Date() });
@@ -227,7 +302,7 @@ export async function deliverFoodReceiptThankYou(
   );
 
   return {
-    sent: true,
+    sent: emailSent || whatsappSent,
     emailSent,
     whatsappSent,
     referenceKey: issued.referenceKey,

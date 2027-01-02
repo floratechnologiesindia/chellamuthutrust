@@ -38,19 +38,47 @@ function formatCurrencyText(amount: number): string {
   }).format(amount);
 }
 
+function towards(data: Pick<ThanksLetterTextData, 'description' | 'homeName'>): string {
+  let purpose = (data.description || '').trim().replace(/^towards\s+/i, '').replace(/\.$/, '');
+  if (!purpose) purpose = 'our cause';
+
+  const homeName = data.homeName?.trim();
+  if (!homeName) return purpose;
+
+  const lowerPurpose = purpose.toLowerCase();
+  const alreadyHasNumberedList = /(?:^|\n)\s*1\)/.test(purpose);
+  const homeParts = homeName
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  const alreadyMentionsHome =
+    alreadyHasNumberedList ||
+    lowerPurpose.includes(homeName.toLowerCase()) ||
+    (homeParts.length > 0 && homeParts.every((part) => lowerPurpose.includes(part)));
+
+  if (!alreadyMentionsHome) {
+    return `${purpose} at ${homeName}`;
+  }
+  return purpose;
+}
+
 export function generateThanksLetterText(data: ThanksLetterTextData): string {
   const today = formatDateText(new Date());
   const paymentDate = data.paymentDate ? formatDateText(data.paymentDate) : today;
-  const towards = `${data.description || 'our cause'}${data.homeName ? ` at ${data.homeName}` : ''}`;
+  const purpose = towards(data);
+  const suffix = purpose.includes('\n') ? `:\n${purpose}` : ` ${purpose}.`;
   const ack = data.isInKind
-    ? `Thank you for your generous in-kind donation${data.amount > 0 ? ` of ${formatCurrencyText(data.amount)}` : ''} on ${paymentDate} towards ${towards}.`
-    : `Thank you for your generous donation of ${formatCurrencyText(data.amount)} made via ${data.paymentMode || 'Online'} on ${paymentDate} towards ${towards}.`;
+    ? `Thank you for your generous in-kind donation${data.amount > 0 ? ` of ${formatCurrencyText(data.amount)}` : ''} on ${paymentDate} towards${suffix}`
+    : `Thank you for your generous donation of ${formatCurrencyText(data.amount)} made via ${data.paymentMode || 'Online'} on ${paymentDate} towards${suffix}`;
   const partial =
     data.isPartial && Number(data.balanceRemaining || 0) > 0
       ? `\nThis is a part payment. Balance remaining: ${formatCurrencyText(data.balanceRemaining || 0)}.\n`
       : data.isPartial
         ? '\nThis is a part payment towards the full sponsorship amount.\n'
         : '';
+  const taxLine = data.isInKind
+    ? ''
+    : '\nExempt u/s 80G(5) of Income Tax Act, 1961.\n';
 
   return `--- THANKS LETTER ---
 M.S. CHELLAMUTHU TRUST & RESEARCH FOUNDATION
@@ -64,12 +92,10 @@ ${letterSalutation(data)},
 ${ack}
 ${partial}
 Your kind contribution supports the welfare and rehabilitation of the mentally challenged individuals under our care.
-
-Exempt u/s 80G(5) of Income Tax Act, 1961.
-
+${taxLine}
 With warm regards,
 Mrs. R. Rajkumari
 Executive Director
 M.S. Chellamuthu Trust & Research Foundation
-Ph: 0452-2530851 | mschellamuthutrust@gmail.com`;
+Ph: 0452-2530851 | publicrelations@msctrust.org | www.msctrust.org`;
 }

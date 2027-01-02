@@ -11,6 +11,7 @@ import { saveThanksLetterPdf } from '../utils/thanksLetterPdf.js';
 import { getDonorDisplayEmail } from '../utils/donorEmail.js';
 import { env } from '../config/env.js';
 import { normalizePaymentStatus } from './foodSlotPaymentNormalize.js';
+import { buildFoodPurpose, buildOccasionClause, type PurposeSlot } from '../utils/foodPurpose.js';
 
 const TIME_SLOT_LABELS: Record<string, string> = {
   MORNING: 'Breakfast',
@@ -64,13 +65,90 @@ export function isChequeAwaitingRealization(slot: {
   return String(slot.cheque_status ?? '').toUpperCase() !== 'REALIZED';
 }
 
-async function allocateThankYouRefNumber(): Promise<string> {
+export async function allocateThankYouRefNumber(): Promise<string> {
   const year = new Date().getFullYear();
   const prefix = `TY-${year}-`;
   const count = await ThankYouNote.countDocuments({
     ref_number: { $regex: `^${prefix}` },
   });
   return `${prefix}${String(count + 1).padStart(6, '0')}`;
+}
+
+function buildNumberedFoodSlotsPurpose(
+  slots: IFoodSlot[],
+  homeNameById: Map<string, string>,
+  multiline = true,
+): string {
+  const purposeSlots: PurposeSlot[] = slots.map((s) => ({
+    homeName: homeNameById.get(s.home_id) || 'our project',
+    timeSlot: s.time_slot,
+    outsideMealType: s.time_slot === 'OUTSIDE_FOOD' ? s.meal_type : null,
+    date: s.date,
+  }));
+  const occasionClauses = [
+    ...new Set(
+      slots
+        .map((s) => {
+          const occasion = s.sponsor_for?.trim() || s.occasion_type?.replace(/_/g, ' ') || '';
+          return buildOccasionClause({
+            occasion,
+            customOccasion: s.occasion_note,
+            personName: s.donate_on_behalf_of,
+          });
+        })
+        .filter(Boolean),
+    ),
+  ];
+  return buildFoodPurpose({
+    slots: purposeSlots,
+    occasionClause: occasionClauses.length === 1 ? occasionClauses[0] : undefined,
+    multiline,
+  });
+}
+
+export async function prepareFoodSlotThankYouContext(
+  slot: IFoodSlot,
+  options?: { paymentAmount?: number; previousPaid?: number },
+) {
+  const daySlots = await FoodSlot.find({
+    donor_id: slot.donor_id,
+    date: slot.date,
+    status: { $in: ['BOOKED', 'PAID'] },
+  }).lean();
+  const effectiveSlots = (daySlots.length ? daySlots : [slot]) as IFoodSlot[];
+
+  const homes = await Home.find({
+    _id: { $in: [...new Set(effectiveSlots.map((s) => s.home_id).filter(Boolean))] },
+  })
+    .select('name')
+    .lean();
+  const homeNameById = new Map(homes.map((h) => [h._id, h.name]));
+
+  const consolidatedPaid = effectiveSlots.reduce(
+    (sum, s) => sum + Number(s.amount_paid ?? 0),
+    0,
+  );
+  const consolidatedTotal = effectiveSlots.reduce((sum, s) => sum + Number(s.amount ?? 0), 0);
+  const paid = Number(slot.amount_paid ?? 0);
+  const previousPaid = Number(options?.previousPaid ?? 0);
+  const paymentAmount = Number(options?.paymentAmount ?? Math.max(0, paid - previousPaid) ?? paid);
+  const amountForLetter =
+    consolidatedPaid > 0 ? consolidatedPaid : paymentAmount > 0 ? paymentAmount : paid;
+  const isPartial = effectiveSlots.some(
+    (s) => normalizePaymentStatus(s.payment_status, s.status) === 'PARTIALLY_PAID',
+  );
+  const description = buildNumberedFoodSlotsPurpose(effectiveSlots, homeNameById, true);
+
+  return {
+    referenceKey: `food:donor:${slot.donor_id}:day:${slot.date}`,
+    effectiveSlots,
+    amountForLetter,
+    consolidatedTotal,
+    consolidatedPaid,
+    isPartial,
+    balanceRemaining: isPartial ? Math.max(0, consolidatedTotal - consolidatedPaid) : 0,
+    description,
+  };
 }
 
 async function resolveDonorContacts(params: {
@@ -252,56 +330,21 @@ export async function deliverFoodSlotThankYou(
     return { sent: false, skipped: 'no_amount', emailSent: false, whatsappSent: false };
   }
 
-  // One thank-you letter per donor per calendar day (aggregate all slots that day)
-  const daySlots = await FoodSlot.find({
-    donor_id: slot.donor_id,
-    date: slot.date,
-    status: { $in: ['BOOKED', 'PAID'] },
-  }).lean();
-
-  const homes = await Home.find({
-    _id: { $in: [...new Set(daySlots.map((s) => s.home_id).filter(Boolean))] },
-  })
-    .select('name')
-    .lean();
-  const homeNameById = new Map(homes.map((h) => [h._id, h.name]));
-
-  const lineItems = daySlots.map((s) => {
-    const meal = foodSlotLabel(s as IFoodSlot);
-    const homeName = homeNameById.get(s.home_id) || 'our project';
-    const amt = Number(s.amount_paid ?? s.amount ?? 0);
-    return `${s.date} — ${homeName} — ${meal} — ₹${amt.toLocaleString('en-IN')}`;
-  });
-  const consolidatedPaid = daySlots.reduce(
-    (sum, s) => sum + Number(s.amount_paid ?? 0),
-    0,
-  );
-  const consolidatedTotal = daySlots.reduce((sum, s) => sum + Number(s.amount ?? 0), 0);
-  const amountForLetter =
-    consolidatedPaid > 0 ? consolidatedPaid : paymentAmount > 0 ? paymentAmount : paid;
-  const isPartial = daySlots.some(
-    (s) => normalizePaymentStatus(s.payment_status, s.status) === 'PARTIALLY_PAID',
-  );
-  const uniqueHomes = [...new Set(daySlots.map((s) => homeNameById.get(s.home_id)).filter(Boolean))];
-  const homeName = uniqueHomes.join(', ') || 'our project';
-  const description =
-    lineItems.length > 1
-      ? `Food sponsorships:\n${lineItems.join('\n')}`
-      : slot.reason?.trim() || `${foodSlotLabel(slot)} sponsorship on ${slot.date}`;
+  const ctx = await prepareFoodSlotThankYouContext(slot, options);
 
   return deliverThankYouNote({
-    referenceKey: `food:donor:${slot.donor_id}:day:${slot.date}`,
+    referenceKey: ctx.referenceKey,
     entityType: 'food_slot',
     entityId: String(slot._id),
     donorId: slot.donor_id,
     donorName: slot.donor_name || 'Donor',
-    amount: amountForLetter,
+    amount: ctx.amountForLetter,
     paymentMode: slot.payment_mode || 'Online',
     paymentDate: new Date().toISOString().slice(0, 10),
-    description,
-    homeName,
-    isPartial,
-    balanceRemaining: isPartial ? Math.max(0, consolidatedTotal - consolidatedPaid) : 0,
+    description: ctx.description,
+    homeName: undefined,
+    isPartial: ctx.isPartial,
+    balanceRemaining: ctx.balanceRemaining,
     force: options?.force,
   });
 }
@@ -422,15 +465,10 @@ export async function deliverFoodCartThankYou(params: {
   const homes = await Home.find({ _id: { $in: homeIds } }).select('name').lean();
   const homeNames = new Map(homes.map((h) => [h._id, h.name]));
 
-  const parts = slots.map((slot) => {
-    const meal = foodSlotLabel(slot);
-    const homeName = homeNames.get(slot.home_id) || 'our project';
-    return `${meal} on ${slot.date} at ${homeName}`;
-  });
-  const description = parts.length
-    ? `food sponsorship (${parts.join('; ')})`
-    : 'food sponsorship';
-  const uniqueHomes = [...new Set([...homeNames.values()].filter(Boolean))];
+  const description =
+    slots.length > 0
+      ? buildNumberedFoodSlotsPurpose(slots as IFoodSlot[], homeNames, true)
+      : 'food sponsorship';
 
   return deliverThankYouNote({
     referenceKey: `food-cart:${params.cartId}`,
@@ -442,7 +480,7 @@ export async function deliverFoodCartThankYou(params: {
     paymentMode: 'Online',
     paymentDate: params.paymentDate,
     description,
-    homeName: uniqueHomes.length === 1 ? uniqueHomes[0] : undefined,
+    homeName: undefined,
     force: params.force,
   });
 }

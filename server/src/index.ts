@@ -216,11 +216,16 @@ app.use('/api/food_slots', createResourceRouter({
       if (!foodSlotPaymentBecameThankable(previous, doc)) return;
       const slot = await FoodSlot.findById(String(doc.id || doc._id));
       if (!slot) return;
-      const previousPaid = Number(previous.amount_paid || 0);
-      await deliverFoodSlotThankYou(slot, {
-        paymentAmount: Math.max(0, Number(slot.amount_paid || 0) - previousPaid),
-        previousPaid,
-      });
+      const { isFoodReceiptThankYouEligible, deliverFoodReceiptThankYou } = await import('./services/foodReceiptThankYou.service.js');
+      if (isFoodReceiptThankYouEligible(slot)) {
+        await deliverFoodReceiptThankYou(slot._id);
+      } else {
+        const previousPaid = Number(previous.amount_paid || 0);
+        await deliverFoodSlotThankYou(slot, {
+          paymentAmount: Math.max(0, Number(slot.amount_paid || 0) - previousPaid),
+          previousPaid,
+        });
+      }
     } catch (err) {
       console.error('[food_slots] thank-you letter failed:', err);
     }

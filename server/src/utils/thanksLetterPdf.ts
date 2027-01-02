@@ -126,17 +126,22 @@ export async function buildThanksLetterPdfBuffer(data: ThanksLetterTextData): Pr
     acknowledgement,
     ...(partial ? [partial] : []),
     'Your kind contribution will go a long way in supporting the welfare and rehabilitation of the mentally challenged individuals under our care. Your generosity is deeply valued and makes a meaningful difference in their lives.',
-    'The donation is eligible for tax exemption under Section 80G(5) of the Income Tax Act, 1961.',
+    ...(data.isInKind
+      ? []
+      : ['The donation is eligible for tax exemption under Section 80G(5) of the Income Tax Act, 1961.']),
     'We look forward to your continued support and patronage.',
     'With warm regards,',
   ];
 
   for (const paragraph of paragraphs) {
-    y -= 18;
-    const lines = wrapText(paragraph, times, 11, CONTENT_WIDTH);
-    for (const line of lines) {
-      page.drawText(line, { x: MARGIN_X, y, size: 11, font: times, color: BODY });
-      y -= 15;
+    y -= 16;
+    const subLines = paragraph.split(/\r?\n/);
+    for (const sub of subLines) {
+      const lines = wrapText(sub, times, 11, CONTENT_WIDTH);
+      for (const line of lines) {
+        page.drawText(line, { x: MARGIN_X, y, size: 11, font: times, color: BODY });
+        y -= 15;
+      }
     }
   }
 
@@ -164,9 +169,11 @@ export async function buildThanksLetterPdfBuffer(data: ThanksLetterTextData): Pr
   y -= 16;
   const footer = [
     'No.5, Ramasubramanian Nagar, K.Pudur, Madurai – 625 007',
-    'Ph: 0452-2530851 | Email: mschellamuthutrust@gmail.com',
-    'www.mschellamuthutrust.com',
-    'Exempt u/s 80G(5) of Income Tax Act, 1961 | PAN: AAATM1310P',
+    'Ph: 0452-2530851 | Email: publicrelations@msctrust.org',
+    'www.msctrust.org',
+    data.isInKind
+      ? 'PAN: AAATM1310P'
+      : 'Exempt u/s 80G(5) of Income Tax Act, 1961 | PAN: AAATM1310P',
   ];
   footer.forEach((line, index) => {
     drawCentered(page, line, y, index === 3 ? timesItalic : times, 9, index === 3 ? NAVY : MUTED);
