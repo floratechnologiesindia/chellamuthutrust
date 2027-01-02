@@ -86,6 +86,10 @@ export function letterAcknowledgementSentence(data: ThanksLetterTextData): strin
     return `We sincerely acknowledge and thank you for your generous in-kind donation on ${paymentDate} towards${suffix}`;
   }
 
+  if (!data.amount || data.amount <= 0) {
+    return `We sincerely acknowledge and thank you for your generous food sponsorship on ${paymentDate} towards${suffix}`;
+  }
+
   const paymentMode = data.paymentMode || 'Online';
   return `We sincerely acknowledge and thank you for your generous donation of ${formatLetterCurrency(data.amount)} made via ${paymentMode} on ${paymentDate} towards${suffix}`;
 }
@@ -103,9 +107,10 @@ export function generateThanksLetterText(data: ThanksLetterTextData): string {
   const today = formatLetterDate(data.letterDate || new Date());
   const refNo = data.referenceNumber || '';
   const partial = letterPartialSentence(data);
-  const taxLine = data.isInKind
-    ? ''
-    : '\nThe donation is eligible for tax exemption under Section 80G(5) of the Income Tax Act, 1961.\n';
+  const show80g = !data.isInKind && Number(data.amount || 0) > 0;
+  const taxLine = show80g
+    ? '\nThe donation is eligible for tax exemption under Section 80G(5) of the Income Tax Act, 1961.\n'
+    : '';
 
   return `M.S. CHELLAMUTHU TRUST & RESEARCH FOUNDATION
 Regn.No.400/1992 | PAN: AAATM1310P

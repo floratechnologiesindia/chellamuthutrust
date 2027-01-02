@@ -322,15 +322,18 @@ export async function deliverFoodSlotThankYou(
     return { sent: false, skipped: 'cheque_pending', emailSent: false, whatsappSent: false };
   }
 
-  const total = Number(slot.amount ?? 0);
   const paid = Number(slot.amount_paid ?? 0);
   const previousPaid = Number(options?.previousPaid ?? 0);
   const paymentAmount = Number(options?.paymentAmount ?? Math.max(0, paid - previousPaid) ?? paid);
-  if (paymentAmount <= 0 && paid <= 0) {
+  const isOutsideFood = String(slot.time_slot || '').toUpperCase() === 'OUTSIDE_FOOD';
+  if (!isOutsideFood && paymentAmount <= 0 && paid <= 0) {
     return { sent: false, skipped: 'no_amount', emailSent: false, whatsappSent: false };
   }
 
   const ctx = await prepareFoodSlotThankYouContext(slot, options);
+  const isOutsideFoodNoFee =
+    ctx.effectiveSlots.every((s) => String(s.time_slot || '').toUpperCase() === 'OUTSIDE_FOOD') &&
+    ctx.amountForLetter <= 0;
 
   return deliverThankYouNote({
     referenceKey: ctx.referenceKey,
@@ -339,12 +342,13 @@ export async function deliverFoodSlotThankYou(
     donorId: slot.donor_id,
     donorName: slot.donor_name || 'Donor',
     amount: ctx.amountForLetter,
-    paymentMode: slot.payment_mode || 'Online',
+    paymentMode: isOutsideFoodNoFee ? 'Outside Food' : slot.payment_mode || 'Online',
     paymentDate: new Date().toISOString().slice(0, 10),
     description: ctx.description,
     homeName: undefined,
     isPartial: ctx.isPartial,
     balanceRemaining: ctx.balanceRemaining,
+    isInKind: false,
     force: options?.force,
   });
 }
@@ -486,11 +490,16 @@ export async function deliverFoodCartThankYou(params: {
 }
 
 export function foodSlotPaymentBecameThankable(
-  previous: { amount_paid?: number | null; payment_status?: string | null; cheque_status?: string | null; payment_mode?: string | null; donor_id?: string | null },
-  next: { amount_paid?: number | null; payment_status?: string | null; cheque_status?: string | null; payment_mode?: string | null; donor_id?: string | null; status?: string | null },
+  previous: { amount_paid?: number | null; payment_status?: string | null; cheque_status?: string | null; payment_mode?: string | null; donor_id?: string | null; status?: string | null; time_slot?: string | null },
+  next: { amount_paid?: number | null; payment_status?: string | null; cheque_status?: string | null; payment_mode?: string | null; donor_id?: string | null; status?: string | null; time_slot?: string | null },
 ): boolean {
   if (!next.donor_id) return false;
   if (isChequeAwaitingRealization(next)) return false;
+
+  const isOutsideFood = String(next.time_slot || '').toUpperCase() === 'OUTSIDE_FOOD';
+  const prevBooked = ['BOOKED', 'PAID'].includes(String(previous.status || '').toUpperCase());
+  const nextBooked = ['BOOKED', 'PAID'].includes(String(next.status || '').toUpperCase());
+  if (isOutsideFood && nextBooked && !prevBooked) return true;
 
   const prevPaid = Number(previous.amount_paid || 0);
   const nextPaid = Number(next.amount_paid || 0);

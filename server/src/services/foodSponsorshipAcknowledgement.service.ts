@@ -122,13 +122,18 @@ export function buildFoodSponsorshipAcknowledgementMessage(params: {
       ? `\n\nEvent breakup:\n${params.breakupLines.map((l) => `• ${l}`).join('\n')}\nTotal: ${formatInr(params.totalAmount)}/-`
       : '';
 
+  const contributionSentence =
+    params.totalAmount > 0
+      ? `We are grateful for your generous contribution of ${formatInr(params.totalAmount)} ${params.detailClause}.`
+      : `We are grateful for your generous food sponsorship ${params.detailClause}.`;
+
   const text = `${greeting}
 
 Greetings from ${TRUST_NAME}!
 
 Thank you for registering your sponsorship with us.
 
-We are grateful for your generous contribution of ${formatInr(params.totalAmount)} ${params.detailClause}.${breakupBlock}
+${contributionSentence}${breakupBlock}
 
 Your kindness will help us serve those in need with dignity and care. We are honored to have you as a valued member of the Chellamuthu Trust family.
 
@@ -215,24 +220,15 @@ export async function sendFoodSponsorshipAcknowledgement(
     }
   }
 
-  // Requirement: Outside food bookings do NOT send a purpose message on WhatsApp.
-  const nonOutsideSlots = (pending as IFoodSlot[]).filter(
-    (s) => String(s.time_slot || '').toUpperCase() !== 'OUTSIDE_FOOD',
-  );
-
-  if (donor.phone && nonOutsideSlots.length > 0) {
-    const whatsappPurpose = buildNumberedPurposeForSlots(nonOutsideSlots, homeNames, false);
-    const whatsappAmount =
-      nonOutsideSlots.reduce((sum, s) => sum + (Number(s.amount) || 0), 0) ||
-      nonOutsideSlots.reduce((sum, s) => sum + (Number(s.amount_paid) || 0), 0) ||
-      resolvedTotal;
+  if (donor.phone) {
+    const whatsappPurpose = buildNumberedPurposeForSlots(pending as IFoodSlot[], homeNames, false);
     try {
       if (env.askevaToken) {
         // AskEva only sends approved templates: name, amount and numbered purpose go in as parameters.
         await sendAskEvaFoodAcknowledgement({
           phone: donor.phone,
           donorName: donor.name || 'Donor',
-          amount: whatsappAmount,
+          amount: resolvedTotal,
           purpose: whatsappPurpose || 'Food sponsorship',
         });
       } else {

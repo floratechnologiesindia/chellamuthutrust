@@ -44,10 +44,14 @@ function normalizeMode(mode?: string | null): string {
 }
 
 export function isFoodReceiptThankYouEligible(
-  slot: Pick<IFoodSlot, 'status' | 'payment_status' | 'payment_mode' | 'cheque_status' | 'donor_id'>,
+  slot: Pick<IFoodSlot, 'status' | 'payment_status' | 'payment_mode' | 'cheque_status' | 'donor_id' | 'time_slot'>,
 ): boolean {
   if (!slot.donor_id) return false;
   if (String(slot.status ?? '').toUpperCase() !== 'BOOKED') return false;
+
+  if (String(slot.time_slot ?? '').toUpperCase() === 'OUTSIDE_FOOD') {
+    return true;
+  }
 
   const payment = normalizePaymentStatus(slot.payment_status, slot.status);
   if (payment !== 'FULLY_PAID') return false;
@@ -143,6 +147,30 @@ export async function deliverFoodReceiptThankYou(
 
   const donorId = slot.donor_id!;
   const amountPaid = Number(slot.amount_paid ?? slot.amount ?? 0);
+  const isOutsideFood = String(slot.time_slot ?? '').toUpperCase() === 'OUTSIDE_FOOD';
+
+  // Outside food with ₹0 has no monetary receipt, but still gets a formal Thank-You Note PDF (Email + WhatsApp)
+  if (isOutsideFood && amountPaid <= 0) {
+    const { deliverFoodSlotThankYou } = await import('./thankYouNote.service.js');
+    const result = await deliverFoodSlotThankYou(slot, {
+      paymentAmount: 0,
+      previousPaid: 0,
+      force: options?.force,
+    });
+    if (result.sent) {
+      await FoodSlot.updateMany(
+        { donor_id: donorId, date: slot.date, status: { $in: ['BOOKED', 'PAID'] } },
+        { $set: { receipt_thankyou_sent_at: new Date().toISOString() } },
+      );
+    }
+    return {
+      sent: result.sent,
+      skipped: result.skipped,
+      emailSent: result.emailSent,
+      whatsappSent: result.whatsappSent,
+    };
+  }
+
   const issued = await issueFoodSlotReceipt({ donorId, slot, amountPaid });
   if (!issued?.receipt) {
     return { sent: false, skipped: 'receipt_not_issued', emailSent: false, whatsappSent: false };

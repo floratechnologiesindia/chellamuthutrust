@@ -121,14 +121,15 @@ export async function buildThanksLetterPdfBuffer(data: ThanksLetterTextData): Pr
     color: BODY,
   });
 
+  const show80g = !data.isInKind && Number(data.amount || 0) > 0;
   const paragraphs = [
     'Warm greetings from M.S. Chellamuthu Trust & Research Foundation!',
     acknowledgement,
     ...(partial ? [partial] : []),
     'Your kind contribution will go a long way in supporting the welfare and rehabilitation of the mentally challenged individuals under our care. Your generosity is deeply valued and makes a meaningful difference in their lives.',
-    ...(data.isInKind
-      ? []
-      : ['The donation is eligible for tax exemption under Section 80G(5) of the Income Tax Act, 1961.']),
+    ...(show80g
+      ? ['The donation is eligible for tax exemption under Section 80G(5) of the Income Tax Act, 1961.']
+      : []),
     'We look forward to your continued support and patronage.',
     'With warm regards,',
   ];
@@ -171,9 +172,9 @@ export async function buildThanksLetterPdfBuffer(data: ThanksLetterTextData): Pr
     'No.5, Ramasubramanian Nagar, K.Pudur, Madurai – 625 007',
     'Ph: 0452-2530851 | Email: publicrelations@msctrust.org',
     'www.msctrust.org',
-    data.isInKind
-      ? 'PAN: AAATM1310P'
-      : 'Exempt u/s 80G(5) of Income Tax Act, 1961 | PAN: AAATM1310P',
+    show80g
+      ? 'Exempt u/s 80G(5) of Income Tax Act, 1961 | PAN: AAATM1310P'
+      : 'PAN: AAATM1310P',
   ];
   footer.forEach((line, index) => {
     drawCentered(page, line, y, index === 3 ? timesItalic : times, 9, index === 3 ? NAVY : MUTED);

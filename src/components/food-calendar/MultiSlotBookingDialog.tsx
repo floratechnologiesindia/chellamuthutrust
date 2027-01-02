@@ -714,11 +714,15 @@ export function MultiSlotBookingDialog({
         }
       }
 
-      if (!isOutsideFoodBooking && normalizedPayment === 'FULLY_PAID') {
+      if (isOutsideFoodBooking || normalizedPayment === 'FULLY_PAID') {
         try {
           const receiptResult = await sendFoodReceiptThankYou(bookedSlotIds);
           if (receiptResult?.count) {
-            toast.success('Receipt and thank-you letter sent to donor');
+            toast.success(
+              isOutsideFoodBooking
+                ? 'Thank-you letter sent to donor'
+                : 'Receipt and thank-you letter sent to donor',
+            );
           }
         } catch (receiptErr) {
           console.error('Failed to send receipt/thank-you:', receiptErr);

@@ -18,6 +18,8 @@ export function generateThanksLetterHtml(data: ThanksLetterTextData): string {
   const acknowledgementHtml = escapeHtml(letterAcknowledgementSentence(data)).replace(/\n/g, '<br/>');
   const partial = letterPartialSentence(data);
 
+  const show80g = !data.isInKind && Number(data.amount || 0) > 0;
+
   return `
     <div style="font-family: 'Times New Roman', Georgia, serif; max-width: 700px; margin: 0 auto; padding: 30px 40px; color: #222; background: #fff;">
       <div style="text-align: center; margin-bottom: 10px;">
@@ -41,7 +43,9 @@ export function generateThanksLetterHtml(data: ThanksLetterTextData): string {
           let t = '';
           if (compact === 'Mr' || compact === 'Mrs' || compact === 'Ms') t = `${compact}. `;
           else if (compact.toUpperCase() === 'MS' || /^m\.?s\.?$/i.test(raw)) t = 'M.S. ';
-          return `Dear ${t}<strong>${escapeHtml(data.donorName)}</strong>`;
+          const show80g = !data.isInKind && Number(data.amount || 0) > 0;
+
+  return `Dear ${t}<strong>${escapeHtml(data.donorName)}</strong>`;
         })()},
       </p>
       <p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
@@ -61,11 +65,11 @@ export function generateThanksLetterHtml(data: ThanksLetterTextData): string {
         makes a meaningful difference in their lives.
       </p>
       ${
-        data.isInKind
-          ? ''
-          : `<p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
+        show80g
+          ? `<p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
         The donation is eligible for tax exemption under Section 80G(5) of the Income Tax Act, 1961.
       </p>`
+          : ''
       }
       <p style="font-size: 14px; line-height: 1.8; margin: 10px 0;">
         We look forward to your continued support and patronage.
@@ -82,11 +86,11 @@ export function generateThanksLetterHtml(data: ThanksLetterTextData): string {
         <p style="margin: 2px 0;">Ph: 0452-2530851 | Email: publicrelations@msctrust.org</p>
         <p style="margin: 2px 0;">www.msctrust.org</p>
         ${
-          data.isInKind
-            ? `<p style="margin: 6px 0; font-style: italic; color: #1a237e;">PAN: AAATM1310P</p>`
-            : `<p style="margin: 6px 0; font-style: italic; color: #1a237e;">
+          show80g
+            ? `<p style="margin: 6px 0; font-style: italic; color: #1a237e;">
           Exempt u/s 80G(5) of Income Tax Act, 1961 | PAN: AAATM1310P
         </p>`
+            : `<p style="margin: 6px 0; font-style: italic; color: #1a237e;">PAN: AAATM1310P</p>`
         }
       </div>
     </div>

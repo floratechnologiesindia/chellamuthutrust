@@ -329,6 +329,8 @@ export async function bookOrUpdateFoodSlot(body: Record<string, unknown>): Promi
       cheque_status: canonical.cheque_status,
       payment_mode: canonical.payment_mode,
       donor_id: canonical.donor_id,
+      status: canonical.status,
+      time_slot: canonical.time_slot,
     };
     Object.assign(canonical, payload);
     await canonical.save();
